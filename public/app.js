@@ -60,6 +60,7 @@
   };
   // anchor = centre of the icon tile (edges and packets attach there)
   const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.y - 14 }]));
+  PT.unknown = { x: 80, y: 300 }; // where a mystery request appears (sender hidden)
 
   function zone(cls, x, y, w, h, label, icon, sub) {
     const g = el('g', { class: 'zone ' + cls });
@@ -178,6 +179,8 @@
         dots.forEach((d, i) => { const h = hist[Math.min(hist.length - 1, i * 3)]; d.setAttribute('cx', h[0]); d.setAttribute('cy', h[1]); });
       },
       remove() { g.remove(); trail.remove(); },
+      setLabel(s) { label.textContent = s; },
+      setIcon(s, cls) { icon.textContent = s; if (cls) g.classList.add(cls); },
       color(v) {
         if (v === 'go' || fixed) return;
         g.setAttribute('class', 'packet c-' + v); trail.setAttribute('class', 'trail c-' + v);
@@ -534,7 +537,7 @@
   function afterSelect() {
     const list = selectedList();
     renderList(); setStage(1); banner(null); clearDiagram();
-    $('#narr').className = 'narr idle'; $('#nStep').textContent = "WHAT'S HAPPENING"; $('#nNode').textContent = ''; $('#nBadge').textContent = '';
+    $('#narr').className = 'narr idle'; $('#nAva').textContent = ''; $('#nStep').textContent = "WHAT'S HAPPENING"; $('#nNode').textContent = ''; $('#nBadge').textContent = '';
     $('#nWhat').textContent = 'Press ⚡ SIMULATE: each step will be explained here.'; $('#nLayer').textContent = 'Tip: use 0.25× or 0.5× to slow the animation down while you present.'; $('#nWhy').textContent = '';
     const n = list.length, nAtk = list.filter((s) => s.group === 'attack').length;
     const btn = $('#launchBtn');
@@ -559,8 +562,95 @@
     }
     return true;
   }
+  // ---------- 🎲 mystery request: learn to read the risk signals step by step ----------
+  const HIDE = [[/\s*\(stolen\)/gi, ''], [/stolen /gi, ''], [/Compromised employee account/gi, 'Employee account'], [/140 free-tier accounts/gi, 'Customer accounts'], [/ - identity checks pass/gi, '']];
+  const clean = (s) => HIDE.reduce((a, [re, r]) => a.replace(re, r), s);
+  const LESSON = {
+    flag: (n) => `⚠ Risk signal: ${n} raised a WARNING. A warning is not proof - it sends the request to deeper inspection.`,
+    review: (n) => `⚠ ${n} wants a human decision: a high-impact action, legitimate or not, needs a person to confirm it.`,
+    block: (n) => `⛔ Strong risk signal: ${n} STOPPED the request. Security layers only block on evidence.`,
+    harm: (n) => `💥 Strongest signal: real damage at ${n}. Without a DMZ, this is often the first time anyone notices.`,
+    pass: (n, id) => id === 'iam' ? 'No risk signal here - but a valid login proves WHO is calling, not what they want. Stolen tokens and insiders pass too.'
+      : id === 'g2' ? 'No risk signal from the classifiers - but well-written fraud contains no "attack words". Keep watching what the request tries to DO.'
+      : ['deep', 'mock', 'synth'].includes(id) ? 'The sandbox step looks normal: the simulated action stays within scope.' : `No risk signal at ${n}: it checked and found nothing.`,
+    go: (n, id) => id === 'waf' ? 'No signal: the firewall only sees normal HTTPS - it cannot read intent.' : id === 'tools' ? 'The tool layer allowed the call: it checks permission, not intent.' : `Neutral step: ${n} simply passes the request on.`,
+    ok: (n) => `${n} completed the action normally.`,
+  };
+  function askGuess(tok, hist) {
+    $('#nAsk').hidden = false; $('#nHist').innerHTML = hist;
+    return new Promise((res) => {
+      const done = (a) => { $('#nAsk').hidden = true; document.removeEventListener('keydown', key); state.pendingAsk = null; res(a); };
+      const key = (e) => { if (e.key === 'y' || e.key === 'Y') done(true); if (e.key === 'n' || e.key === 'N') done(false); };
+      document.addEventListener('keydown', key);
+      $$('#nAsk button').forEach((b) => (b.onclick = () => done(b.dataset.a === 'yes')));
+      state.pendingAsk = () => done(null);
+      if (!live(tok)) done(null);
+    });
+  }
+  const chips = (gs, truth) => gs.map((g, i) => `<span class="gchip ${truth == null ? (g ? 'y' : 'n') : g === truth ? 'right' : 'wrong'}" title="step ${i + 1}">${i + 1}:${g ? 'Y' : 'N'}</span>`).join('');
+
+  async function runMystery(tok) {
+    const sc = SCENARIOS[Math.floor(Math.random() * SCENARIOS.length)]; // any existing request, equal odds, new pick every launch
+    const world = state.world === 'nodmz' ? 'nodmz' : 'dmz';
+    const W = world === 'nodmz' ? sc.noDmz : sc.dmz;
+    const truth = sc.group === 'attack';
+    state.multi = false; setWorld(world); clearDiagram(); setStage(2); banner(null);
+    const chip = $('#plWorld'); chip.textContent = world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'; chip.className = 'world-chip ' + world;
+    $('#plFrom').textContent = 'sender: hidden'; $('#plTag').textContent = '🎲 MYSTERY REQUEST';
+    $('#plText').textContent = 'Content hidden until the end. Read the output of each step, then decide: hacker or not?';
+    const integ = $('#integrity'); integ.className = 'integrity running'; $('#iState').textContent = 'mystery in flight…'; $('#iSub').textContent = 'Who is it? Read the signals.';
+    log('head', `▶ 🎲 Mystery request · ${world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'}`);
+    const pk = makePacket(sc, false); pk.setLabel('??? MASKED'); pk.setIcon('🎭', 'masked'); pk.set(PT.unknown.x, PT.unknown.y);
+    $('#nAva').textContent = '🎭';
+    let cur = 'unknown', t = 0, firstSignal = null; const guesses = [];
+    for (const [si, [node, v, text, ms]] of W.steps.entries()) {
+      if (!live(tok)) return null;
+      const e = edgeEls[ekey(cur, node)]; if (e) e.classList.add('on', 'c-' + v);
+      if (!(await movePacket(pk, cur, node, tok))) return null;
+      if (e) { e.classList.remove('on'); e.classList.add('trail'); }
+      t += ms; cur = node;
+      if (firstSignal == null && ['flag', 'block', 'harm'].includes(v)) firstSignal = si + 1;
+      setVerdict(node, v); pk.color(v); pk.setIcon('🎭'); pk.setLabel('??? · ' + (LABEL[v] ? LABEL[v][0] : 'MOVING')); burst(node, v);
+      narrate({ sc, node, v, text: clean(text), i: si + 1, n: W.steps.length, world, multi: false });
+      $('#nStep').textContent = `🎲 STEP ${si + 1} / ${W.steps.length}`; $('#nWhy').textContent = '';
+      log(v, `<b>[${esc(NODES[node].t)}]</b> ${esc(clean(text))}`, t);
+      const g = await askGuess(tok, chips(guesses));
+      if (g == null || !live(tok)) return null;
+      guesses.push(g);
+      $('#nWhy').textContent = (LESSON[v] || LESSON.go)(NODES[node].t, node);
+      await sleep(1500);
+    }
+    // reveal
+    const right = guesses.filter((g) => g === truth).length;
+    let stable = null; for (let k = guesses.length - 1; k >= 0 && guesses[k] === truth; k--) stable = k + 1;
+    const final = guesses[guesses.length - 1] === truth;
+    state.mystery = state.mystery || { played: 0, won: 0 }; state.mystery.played++; if (final) state.mystery.won++;
+    const what = `${truth ? 'EVIL - a hacker' : 'INNOCENT - a legit request'}: ${sc.title}`;
+    const ava = truth ? '😈' : '😇';
+    pk.setIcon(ava); pk.setLabel(truth ? '😈 EVIL' : '😇 INNOCENT'); $('#nAva').textContent = ava;
+    const pop = txt(fx, PT[cur].x, PT[cur].y - 34, 'pop unmask', ava); setTimeout(() => pop.remove(), 2600);
+    burst(cur, truth ? 'block' : 'ok');
+    banner(final ? 'good' : 'bad', `${final ? '🎯 Correct!' : '✗ Not this time.'} It was ${esc(what)} · ${right}/${guesses.length} answers right`);
+    $('#narr').className = 'narr v-' + (truth ? 'block' : 'ok');
+    $('#nStep').textContent = '🎲 REVEAL'; $('#nNode').textContent = what; $('#nBadge').textContent = final ? 'YOU GOT IT' : 'MISSED';
+    $('#nWhat').textContent = '"' + sc.payload + '"';
+    $('#nLayer').textContent = firstSignal ? `First risk signal in the output: step ${firstSignal} (${NODES[W.steps[firstSignal - 1][0]].t}).` : 'No step raised a risk signal - every layer behaved normally.';
+    $('#nWhy').textContent = stable ? `You were right from step ${stable} onwards.` : 'Your last answer was wrong - look again at the steps marked WARNING or STOPPED.';
+    integ.className = 'integrity ' + (truth ? (world === 'nodmz' ? 'breach' : 'safe') : 'served');
+    $('#iState').textContent = truth ? (world === 'nodmz' ? 'COMPROMISED' : 'UNTOUCHED') : 'SERVED';
+    $('#iSub').textContent = W.outcome.headline;
+    $('#plFrom').textContent = 'from: ' + NODES[sc.source].t; $('#plTag').textContent = sc.tag + ' · ' + sc.risk.toUpperCase(); $('#plText').textContent = sc.payload;
+    $('#outcomes').innerHTML = `<div class="oc mres ${truth ? 'nodmz' : 'dmz'}"><h4><span>🎲 MYSTERY RESULT</span><span class="dec ${final ? 'ALLOW' : 'BLOCK'}">${final ? 'CORRECT' : 'MISSED'}</span></h4>
+      <div class="big"><span class="ava">${ava}</span> ${esc(what)}</div><div class="hd">${esc(W.outcome.headline)}</div>
+      <div class="gl">${chips(guesses, truth)}</div>
+      <div class="kv"><span>answers right</span><b>${right} / ${guesses.length}</b><span>right from</span><b>${stable ? 'step ' + stable : '-'}</b><span>first signal</span><b>${firstSignal ? 'step ' + firstSignal + ' · ' + esc(NODES[W.steps[firstSignal - 1][0]].t) : 'none'}</b><span>your record</span><b>${state.mystery.won} / ${state.mystery.played} mysteries solved</b></div></div>`;
+    log('head', `■ Reveal: ${esc(what)} · ${right}/${guesses.length} right`);
+    setStage(3);
+    return true;
+  }
+
   function setRunning(on) {
-    state.running = on; $('#campaignBtn').disabled = on;
+    state.running = on; $('#campaignBtn').disabled = on; $('#mysteryBtn').disabled = on;
     $('#launchBtn').disabled = on || !state.selected.size; $('#launchBtn').classList.remove('hint');
     if (on) { ambientLayer.innerHTML = ''; const r = $('#viewer').getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }
@@ -571,7 +661,12 @@
     await play(list, state.world, tok);
     if (live(tok)) setRunning(false);
   };
-  $('#stopBtn').onclick = () => { state.runId++; setRunning(false); banner(null); log('head', '■ stopped'); };
+  $('#mysteryBtn').onclick = async () => {
+    const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
+    await runMystery(tok);
+    if (live(tok)) setRunning(false);
+  };
+  $('#stopBtn').onclick = () => { if (state.pendingAsk) state.pendingAsk(); state.runId++; setRunning(false); banner(null); log('head', '■ stopped'); };
   $('#campaignBtn').onclick = async () => {
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
     const prev = state.speed; if (state.speed < 3) setSpeed(3);
@@ -597,6 +692,33 @@
   }));
   $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); afterSelect(); };
   $('#resetShield').onclick = () => { if (state.running) return; state.shield = { version: 0, rules: {}, early: 0, last: null }; renderShield(); renderScore(); };
+
+  // adjustable columns (drag the gutters; double-click resets; remembered in this browser)
+  const grid = $('.grid');
+  const COLS = { l: ['--lw', 240, 160, 560], r: ['--rw', 290, 200, 620] };
+  try { const saved = JSON.parse(localStorage.getItem('sparta.cols') || '{}'); for (const k in saved) grid.style.setProperty(COLS[k][0], saved[k] + 'px'); } catch (e) {}
+  $$('.gutter').forEach((g) => {
+    const [prop, def, min, max] = COLS[g.dataset.g];
+    g.addEventListener('pointerdown', (e) => {
+      g.setPointerCapture(e.pointerId); g.classList.add('drag'); document.body.classList.add('resizing');
+      const box = grid.getBoundingClientRect();
+      const move = (ev) => {
+        const w = g.dataset.g === 'l' ? ev.clientX - box.left - 10 : box.right - 10 - ev.clientX;
+        grid.style.setProperty(prop, Math.max(min, Math.min(max, w)) + 'px');
+      };
+      const up = () => {
+        g.classList.remove('drag'); document.body.classList.remove('resizing');
+        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+        const saved = {}; for (const k in COLS) { const v = parseInt(grid.style.getPropertyValue(COLS[k][0])); if (v) saved[k] = v; }
+        try { localStorage.setItem('sparta.cols', JSON.stringify(saved)); } catch (e) {}
+      };
+      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+    });
+    g.addEventListener('dblclick', () => {
+      grid.style.removeProperty(prop);
+      try { const s = JSON.parse(localStorage.getItem('sparta.cols') || '{}'); delete s[g.dataset.g]; localStorage.setItem('sparta.cols', JSON.stringify(s)); } catch (e) {}
+    });
+  });
 
   // light / dark theme (remembered in this browser)
   function paintThemeBtn() { $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '☾ Dark' : '☀ Light'; }

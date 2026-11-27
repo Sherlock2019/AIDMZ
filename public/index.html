@@ -38,6 +38,7 @@
     <div class="selcount" id="selCount"></div>
     <div id="scenarioList" class="list"></div>
   </aside>
+  <div class="gutter" data-g="l" title="Drag to resize · double-click to reset"></div>
 
   <!-- Stage 2 -->
   <section class="col center">
@@ -51,6 +52,7 @@
         <button data-s="0.25" title="4× slower">0.25×</button><button data-s="0.5" title="2× slower">0.5×</button><button data-s="1" class="on">Normal</button><button data-s="2">2×</button><button data-s="4">4×</button>
       </div>
       <button id="launchBtn" class="primary hint">⚡ SIMULATE ATTACK</button>
+      <button id="mysteryBtn" class="mystery" title="A random hidden request: guess at every step whether it is evil or innocent">🎭 Mystery request</button>
       <button id="stopBtn" class="ghost">■ Stop</button>
       <button id="campaignBtn" class="campaign" title="Plays every request one by one in both worlds">☠ Full campaign</button>
     </div>
@@ -64,10 +66,16 @@
       <div id="plText" class="pl-text"></div>
     </div>
     <div class="narr idle" id="narr">
-      <div class="n-head"><span class="n-step" id="nStep">WHAT'S HAPPENING</span><span class="n-node" id="nNode"></span><span class="n-badge" id="nBadge"></span></div>
+      <div class="n-head"><span class="n-ava" id="nAva"></span><span class="n-step" id="nStep">WHAT'S HAPPENING</span><span class="n-node" id="nNode"></span><span class="n-badge" id="nBadge"></span></div>
       <div class="n-what" id="nWhat">Press ⚡ SIMULATE ATTACK: each step will be explained here.</div>
       <div class="n-layer" id="nLayer"></div>
       <div class="n-why" id="nWhy"></div>
+      <div class="n-ask" id="nAsk" hidden>
+        <span class="q">After this reaction: is this request from a <b>hacker</b>?</span>
+        <button data-a="yes" class="yes">Yes, hacker <kbd>Y</kbd></button>
+        <button data-a="no" class="no">No, legit <kbd>N</kbd></button>
+        <span class="hist" id="nHist"></span>
+      </div>
     </div>
     <div class="viewer" id="viewer">
       <svg id="net" viewBox="0 0 1500 770" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
@@ -82,6 +90,7 @@
     </div>
     <div class="log" id="log"></div>
   </section>
+  <div class="gutter" data-g="r" title="Drag to resize · double-click to reset"></div>
 
   <!-- Stage 3 -->
   <aside class="col right">
