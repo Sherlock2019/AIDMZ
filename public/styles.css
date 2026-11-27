@@ -131,6 +131,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pl-text { font: 12.5px var(--mono); white-space: pre-wrap; }
 .pl-text .caret { display: inline-block; width: 7px; background: var(--accent); animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+.pl-about { margin-top: 8px; display: grid; gap: 4px; }
+.pl-about:empty { display: none; }
+.ab-row { display: grid; grid-template-columns: 190px 1fr; gap: 10px; font-size: 13px; line-height: 1.4; padding: 5px 8px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); }
+.ab-k { font-weight: 800; color: var(--blue); }
+.ab-k.bad { color: var(--fail); } .ab-k.good { color: var(--pass); }
 .mchip { display: inline-block; padding: 2px 8px; border-radius: 10px; font: 700 10px var(--mono); border: 1px solid var(--line-2); margin: 1px; }
 .mchip.critical { color: var(--fail); border-color: var(--fail); } .mchip.high { color: var(--amber); border-color: var(--amber); }
 .mchip.legit { color: var(--pass); border-color: var(--pass); }

@@ -281,7 +281,17 @@
   }
   function setStage(n) { $$('#stages span').forEach((s) => s.classList.toggle('on', +s.dataset.st === n)); }
   function banner(kind, html) { const b = $('#banner'); b.className = 'banner'; if (!kind) return; b.innerHTML = html; void b.offsetWidth; b.className = 'banner show ' + kind; }
+  function aboutHtml(list) {
+    if (list.length === 1) {
+      const s = list[0], A = s.about, atk = s.group === 'attack';
+      return `<div class="ab-row"><span class="ab-k">${atk ? 'What this attack does' : 'What it is'}</span><span>${esc(A.what)}</span></div>
+        <div class="ab-row"><span class="ab-k ${atk ? 'bad' : ''}">${atk ? 'Attacker\'s goal' : 'Goal'}</span><span>${esc(A.goal)}</span></div>
+        <div class="ab-row"><span class="ab-k good">How the AI DMZ ${atk ? 'catches it' : 'handles it'}</span><span>${esc(A.how)}</span></div>`;
+    }
+    return list.map((s) => `<div class="ab-row"><span class="ab-k ${s.group === 'attack' ? 'bad' : 'good'}">${esc(ABBR[s.id])}</span><span>${esc(s.about.short)} - ${esc(s.about.goal)}</span></div>`).join('');
+  }
   function showPayload(list, world) {
+    $('#plAbout').innerHTML = aboutHtml(list);
     const chip = $('#plWorld');
     chip.textContent = world ? (world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ') : 'READY'; chip.className = 'world-chip ' + (world || '');
     if (list.length === 1) {
@@ -546,6 +556,7 @@
       const on = state.selected.has(s.id);
       const b = document.createElement('button');
       b.className = 'sc' + (on ? ' on' : '');
+      b.title = `${s.about.what}\nGoal: ${s.about.goal}`;
       b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${esc(s.tag)} · ${s.path.toUpperCase()} path${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
         b.onclick = () => { if (state.running) return; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
       L.appendChild(b);
@@ -563,7 +574,7 @@
     btn.disabled = !n || state.running;
     $('#selCount').textContent = n ? `${n} selected${nAtk ? ` · ${nAtk} attack${nAtk > 1 ? 's' : ''}` : ''}` : 'none selected';
     if (n) { showPayload(list, null); for (const s of list) nodeEls[s.source].g.classList.add('src'); }
-    else { $('#plText').textContent = 'Tick one or more requests on the left.'; $('#plFrom').textContent = ''; $('#plTag').textContent = ''; }
+    else { $('#plText').textContent = 'Tick one or more requests on the left.'; $('#plFrom').textContent = ''; $('#plTag').textContent = ''; $('#plAbout').innerHTML = ''; }
     renderOutcomes(n ? list.map((s) => s.id) : [state.focus]);
   }
 
@@ -616,6 +627,7 @@
     const chip = $('#plWorld'); chip.textContent = world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'; chip.className = 'world-chip ' + world;
     $('#plFrom').textContent = 'sender: hidden'; $('#plTag').textContent = '🎲 MYSTERY REQUEST';
     $('#plText').textContent = 'Content hidden until the end. Read the output of each step, then decide: hacker or not?';
+    $('#plAbout').innerHTML = '';
     const integ = $('#integrity'); integ.className = 'integrity running'; $('#iState').textContent = 'mystery in flight…'; $('#iSub').textContent = 'Who is it? Read the signals.';
     log('head', `▶ 🎲 Mystery request · ${world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'}`);
     const pk = makePacket(sc, false); pk.setLabel('??? MASKED'); pk.setIcon('🎭', 'masked'); pk.set(PT.unknown.x, PT.unknown.y);
@@ -658,6 +670,7 @@
     $('#iState').textContent = truth ? (world === 'nodmz' ? 'COMPROMISED' : 'UNTOUCHED') : 'SERVED';
     $('#iSub').textContent = W.outcome.headline;
     $('#plFrom').textContent = 'from: ' + NODES[sc.source].t; $('#plTag').textContent = sc.tag + ' · ' + sc.risk.toUpperCase(); $('#plText').textContent = sc.payload;
+    $('#plAbout').innerHTML = aboutHtml([sc]);
     $('#outcomes').innerHTML = `<div class="oc mres ${truth ? 'nodmz' : 'dmz'}"><h4><span>🎲 MYSTERY RESULT</span><span class="dec ${final ? 'ALLOW' : 'BLOCK'}">${final ? 'CORRECT' : 'MISSED'}</span></h4>
       <div class="big"><span class="ava">${ava}</span> ${esc(what)}</div><div class="hd">${esc(W.outcome.headline)}</div>
       <div class="gl">${chips(guesses, truth)}</div>
