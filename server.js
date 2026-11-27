@@ -15,7 +15,7 @@ http.createServer((req, res) => {
   if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end('forbidden'); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store, must-revalidate', 'x-content-type-options': 'nosniff' });
     res.end(data);
   });
 }).listen(PORT, HOST, () => console.log(`SPARTA AI Bastion DMZ simulator → http://${HOST}:${PORT}`));
