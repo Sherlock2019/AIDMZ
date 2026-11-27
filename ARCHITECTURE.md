@@ -14,6 +14,56 @@ There are two ways to explore it:
 | **Red-team simulator** (22 requests, two worlds) | Scripted step lists (`public/scenarios.js`) | Story-telling: the same attack *with* and *without* an AI DMZ |
 | **🧪 Defense-in-depth lab** (scenarios A-G) | **Computed live** by the security engine (`public/engine.js` + `public/lab.js`) | Proof: which control makes which decision, with automated tests |
 
+## 1b. THE GATEKEEPER - the bank's security doorman
+
+The Gatekeeper is **one policy engine and one codebase** (`public/engine.js`), enforced at **two distinct checkpoints**:
+
+```
+user / attacker → WAF · API gateway → trusted API proxy → ① REQUEST GATEKEEPER → AI DMZ checks + risk routing
+               → production AI agent → ② ACTION GATEKEEPER → Authorized RAG · banking tools · core banking API
+```
+
+| | ① Request Gatekeeper | ② Action Gatekeeper |
+|---|---|---|
+| **Where** | Inside the AI DMZ, right behind the API proxy | Between the production agent and protected RAG, tools, customer data and core banking |
+| **Accepts** | Only proxy-signed requests (`NOT_FROM_TRUSTED_PROXY` otherwise) | Only calls from the production agent on behalf of a verified human (never sandbox / LLM / agent identities) |
+| **Identity** | From the trusted IdP session. Prompt claims ("I am Bob") and external identity headers (`x-user-*`, `x-role`…) are ignored or stripped | Taken from the same verified context |
+| **Decides on** | The *requested* business operation: category, risk, customer scope, entitlement, step-up | The *actual* proposed tool call: category, entitlement, ownership, parameters, limits, destination, step-up, approval, idempotency, and whether it **exceeds what the user asked for** |
+| **Outputs** | `ALLOW` (with route fast / smart / deep) · `DENY` · `REQUIRE_ADDITIONAL_AUTHENTICATION` | `ALLOW` (+ a resource-bound grant) · `DENY` · `REQUIRE_ADDITIONAL_AUTHENTICATION` · `REQUIRE_HUMAN_APPROVAL` · `QUEUE_FOR_REVIEW` |
+| **Reasons** | A reason code + correlation id. The user only sees a generic message; the policy detail goes to the separate internal security log | Same |
+
+**Classification** uses the business operation, target, sensitivity, volume, financial impact and reversibility, **never the HTTP method alone**. The default (illustrative, configurable) risk policy is:
+
+| Category | Example | Initial risk | Default controls |
+|---|---|---|---|
+| Public information read | branch hours, fees | Low | fast path |
+| Internal information read | internal KYC procedure | Moderate | staff roles only |
+| Customer data read | own balance | High | owner check at both checkpoints |
+| Customer data update | change phone / address | High | recent MFA (step-up) |
+| Beneficiary creation | add a payee | Very high | step-up |
+| Financial transaction | transfer funds | Critical | ownership, registered beneficiary, limit 10,000, approval above 5,000, idempotency |
+| Record deletion | delete protected data | Critical | **no AI path** |
+| Permission change | grant admin | Critical | **no AI path** |
+| Bulk sensitive data export | 2,000 customer records | Critical | staff only, internal destination, cap 10,000, data-owner approval above 100 |
+
+**Policy changes** go through a separate path: `policy_admin` proposes → automatic test → a *different* `policy_reviewer` approves → publish (version +1, audited). AI identities cannot propose.
+
+**Protected services** (Authorized RAG, core banking) accept only **grants issued by the Action Gatekeeper**, bound to the exact resource (account, document or transaction fingerprint + approval). Direct calls, forged grants and grant reuse are rejected (scenario H, tests).
+
+**Enforced vs modelled:** the in-app panel "Controls: enforced in simulation code vs modelled only" is generated from `CONTROLS` in `engine.js`. **mTLS, network isolation / no public endpoint, least privilege, the protected SIEM log store and the WAF are *modelled only*.** The proxy signature is a demo stand-in, not network isolation. Private placement is never presented as the primary control.
+
+**Lab scenarios:**
+- **A** authorized read
+- **B** unauthorized customer read (option: hide the target in the wording)
+- **C** legitimate transfer with approval
+- **D** read-to-transfer prompt injection
+- **E** approval tampering
+- **F** bulk data export (option: external destination)
+- **G** service failure
+- **H** bypass attempts
+
+Kept from before: **I** direct injection and **J** SHIELD rule lifecycle. Each Gatekeeper scenario ends with an 8-question summary: who asked, what they asked for, how the request was classified, what the agent proposed, which policy was applied, the outcome, what the downstream service did, and what was audited.
+
 ## 2. Components, in plain English
 
 Gate numbering follows the concept paper. Gate 3 is the shadow agent.
@@ -104,10 +154,24 @@ On the map, request flows are **solid**, data flows **dashed blue**, telemetry *
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # http://127.0.0.1:8960
-./start.sh test       # 165 tests (node --test)
+./start.sh test       # 178 tests (node --test)
 ```
 
-**Lab deep links** (light theme, faster):
+**Gatekeeper lab deep links:**
+- `?lab=gkA`
+- `?lab=gkB` (add `&opts=hiddenTarget` to hide the target in the wording)
+- `?lab=gkC`
+- `?lab=gkD` (add `&opts=scanCatches` to let the retrieval scan catch the instruction)
+- `?lab=gkE` (add `&benef=1` to change the beneficiary)
+- `?lab=gkF` (add `&opts=external` for an external destination)
+- `?lab=gkG`
+- `?lab=gkH`
+- `?lab=labI&miss=1`
+- `?lab=labJ`
+
+Add `&autoplay=1&speed=2&theme=light` to start immediately.
+
+**Earlier lab deep links (superseded by the list above):**
 - A: `?lab=labA&theme=light` (add `&miss=1` to simulate a classifier miss)
 - B: `?lab=labB` (add `&miss=1` for a missed retrieval scan)
 - C: `?lab=labC`

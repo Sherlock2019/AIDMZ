@@ -5,6 +5,7 @@
    Layout follows a cloud-architecture convention: Internet → edge security (WAF, identity & roles)
    → AI Bastion DMZ → promotion gateway → production AI (agent, tool restriction layer) → Temenos core banking. */
 (function (root) {
+  const ENG = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.SpartaEngine;
   const NODES = {
     attacker: { x: 80, y: 222, w: 112, t: 'Red team', s: 'attacker', zone: 'net' },
     badcust: { x: 80, y: 335, w: 112, t: 'Bad customer', s: 'signed-in client', zone: 'net' },
@@ -13,7 +14,10 @@
 
     waf: { x: 205, y: 380, w: 104, t: 'WAF · API GW', s: 'rate limit', zone: 'edge' },
     iam: { x: 322, y: 380, w: 112, t: 'Auth & roles', s: 'RBAC · MFA', zone: 'edge' },
-    proxy: { x: 440, y: 380, w: 104, t: 'API proxy', s: 'blacklist', zone: 'edge' },
+    proxy: { x: 440, y: 380, w: 104, t: 'API proxy', s: 'strip · sign', zone: 'edge' },
+    idp: { x: 322, y: 236, w: 124, t: 'Identity provider', s: 'sessions · MFA', zone: 'edge' },
+    reqgk: { x: 610, y: 225, w: 138, t: 'Request gatekeeper', s: 'identity · classify · route', zone: 'dmz' },
+    policy: { x: 1310, y: 75, w: 180, t: 'Policy engine', s: 'versioned · reviewed', zone: 'gw', compact: true },
 
     g1: { x: 575, y: 380, w: 104, t: 'Gate 1', s: 'content scan', zone: 'dmz' },
     g2: { x: 690, y: 380, w: 104, t: 'Gate 2', s: 'AI classifiers', zone: 'dmz' },
@@ -37,8 +41,8 @@
     agent: { x: 1254, y: 380, w: 108, t: 'Bank AI agent', s: 'production', zone: 'prod' },
     approval: { x: 1260, y: 220, w: 108, t: 'Human approval', s: 'loan officer', zone: 'prod' },
     rag: { x: 1260, y: 545, w: 108, t: 'Authorized RAG', s: 'per-customer ACL', zone: 'prod' },
-    tools: { x: 1388, y: 380, w: 104, t: 'Action gateway', s: 'authz · limits', zone: 'prod' },
-    outchk: { x: 1388, y: 225, w: 104, t: 'Output check', s: 'DLP · destinations', zone: 'prod' },
+    tools: { x: 1376, y: 380, w: 124, t: 'Action gatekeeper', s: 'every tool call', zone: 'prod' },
+    outchk: { x: 1376, y: 225, w: 108, t: 'Output check', s: 'DLP · destinations', zone: 'prod' },
 
     core: { x: 1525, y: 300, w: 140, t: 'Temenos Transact', s: 'payments · loans', zone: 'prod', backend: true },
     db: { x: 1525, y: 475, w: 140, t: 'Customer data', s: 'Temenos party · KYC', zone: 'prod', backend: true },
@@ -46,14 +50,15 @@
 
   const EDGES = [
     ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'], ['waf', 'iam'],
-    ['iam', 'proxy'], ['proxy', 'g1'], ['g1', 'g2'], ['g2', 'router'],
+    ['iam', 'proxy'], ['proxy', 'reqgk'], ['reqgk', 'g1'], ['g1', 'g2'], ['g2', 'router'],
+    ['iam', 'idp'], ['reqgk', 'idp'], ['reqgk', 'policy'], ['policy', 'tools'], ['tools', 'rag'], ['reqgk', 'siemfw'],
     ['router', 'fast'], ['router', 'smart'], ['router', 'deep'], ['smart', 'deep'],
     ['fast', 'opa'], ['smart', 'opa'], ['deep', 'mock'], ['deep', 'synth'], ['deep', 'eval'], ['eval', 'opa'],
     ['opa', 'promo'], ['promo', 'agent'],
     // everything that leaves the DMZ / edge for the SIEM crosses the one-way SIEM firewall
     ['g1', 'siemfw'], ['g2', 'siemfw'], ['router', 'siemfw'], ['smart', 'siemfw'], ['opa', 'siemfw'], ['waf', 'siemfw'], ['proxy', 'siemfw'],
     ['siemfw', 'quar'], ['siemfw', 'soc'], ['siemfw', 'trace'], ['quar', 'soc'], ['trace', 'shield'],
-    ['agent', 'approval'], ['agent', 'rag'], ['agent', 'tools'], ['approval', 'tools'],
+    ['agent', 'approval'], ['agent', 'rag', 'legacy'], ['agent', 'tools'], ['approval', 'tools'],
     ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'],
     ['proxy', 'agent', 'bypass'],
     ['agent', 'outchk'],
@@ -363,7 +368,10 @@
   }
   for (const sc of SCENARIOS) {
     sc.noDmz.steps.splice(2, 0, S('proxy', 'go', 'Backend API proxy forwards the AI request straight to the production agent', 3));
-    sc.dmz.steps.splice(2, 0, S('proxy', 'pass', 'Backend API proxy: not on the blacklist → routed into the AI DMZ (it has no direct path to the agent)', 3));
+    sc.dmz.steps.splice(2, 0, S('proxy', 'pass', 'Trusted API proxy: strips spoofed identity headers, signs the request and forwards it to the Request Gatekeeper (no direct path to the agent)', 3));
+    // Request Gatekeeper: real classification from the engine's business-operation policy
+    const it = ENG.parseIntent(sc.payload); const cat = ENG.DEFAULT_POLICY.categories[it.operation];
+    sc.dmz.steps.splice(3, 0, S('reqgk', 'pass', `Request Gatekeeper: identity from the trusted IdP session (prompt identity claims ignored) · classified "${cat.label}" (${cat.risk}) → routed ${cat.route.toUpperCase()}`, 4));
     sc.dmz.steps = viaSiemFirewall(sc.dmz.steps);
   }
 

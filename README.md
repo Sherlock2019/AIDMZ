@@ -5,6 +5,12 @@
 
 **Status:** simulation with synthetic data. The red-team scenarios are scripted from the *SPARTA AI Bastion DMZ* concept paper (November 2026). The **🧪 defense-in-depth lab** (scenarios A-G) is computed live by a simulated security engine (`public/engine.js`) with automated tests. No real AI model, bank, payment, customer account or security product runs here. Amounts, scores and latencies are illustrative. Not production-ready; no compliance is claimed. **Full component-by-component explanation, flows, implemented-vs-simulated table and production gaps: [ARCHITECTURE.md](ARCHITECTURE.md).**
 
+**THE GATEKEEPER:** the bank's security doorman, one policy engine enforced at two checkpoints.
+- **① Request Gatekeeper** (inside the AI DMZ, behind the trusted API proxy) takes identity from the IdP session (never the prompt), classifies the business operation by risk and routes it.
+- **② Action Gatekeeper** (between the production agent and RAG, tools, customer data and core banking) checks every proposed tool call, reads included. It refuses actions beyond what the user asked for and issues the resource-bound grants that the protected services require.
+
+Scenarios A–H are in the 🛂 Gatekeeper lab; details in [ARCHITECTURE.md §1b](ARCHITECTURE.md).
+
 **Defence in depth, in one sentence:** detection (WAF, classifiers, security LLM, shadow agent) is probabilistic and *will* miss some injections, so data access is authorized before retrieval (**Authorized RAG**), and every banking action goes through one mandatory **action authorization gateway**, a **field-bound human approval** and an **independent core-banking check**. The AI can propose but never authorize.
 
 ---
@@ -89,7 +95,7 @@ tests/              node --test integrity checks on the scenario book
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # → http://127.0.0.1:8960
-./start.sh test       # 165 tests (scenario integrity + security engine + lab scenarios)
+./start.sh test       # 178 tests (scenario integrity + Gatekeeper engine + lab scenarios)
 ./start.sh stop | status | restart
 ```
 

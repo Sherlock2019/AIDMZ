@@ -50,15 +50,17 @@
     tools: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 11h6M9 14h6"/>',
     bank: '<path d="M3 9l9-6 9 6M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 21h18"/>',
     shield: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+    gate: '<path d="M4 21V9l8-6 8 6v12"/><path d="M9 21v-7h6v7M12 3v4"/><circle cx="12" cy="10" r="1.2" fill="#fff"/>',
     proxy: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 10v4M15 7h3M15 17h3"/>',
   };
   const NODE_STYLE = {
     attacker: ['hacker', 'threat'], badcust: ['user', 'threat'], customer: ['user', 'general'], extdocs: ['doc', 'general'],
     waf: ['firewall', 'network'], iam: ['key', 'identity'], proxy: ['proxy', 'network'],
+    idp: ['user', 'identity'], reqgk: ['gate', 'gatekeeper'], policy: ['scale', 'gatekeeper'],
     g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
     deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
     quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], trace: ['db', 'storage'], siemfw: ['firewall', 'mgmt'], promo: ['swap', 'network'],
-    agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['tools', 'identity'], outchk: ['scan', 'security'],
+    agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['gate', 'gatekeeper'], outchk: ['scan', 'security'],
     core: ['bank', 'temenos'], db: ['db', 'temenos'],
   };
   // anchor = centre of the icon tile (edges and packets attach there)
@@ -68,7 +70,7 @@
   // ---- infographic look: gradients for icon tiles, arrowheads, numbered panels ----
   const GRAD = { threat: ['#ff6b70', '#c7131f'], general: ['#8f9baa', '#4f5863'], network: ['#b48eff', '#7b3fe4'], identity: ['#ff7088', '#cf1f3a'],
     security: ['#ff8a50', '#d13212'], aiml: ['#36dcbc', '#00977f'], compute: ['#ffb347', '#e36c00'], database: ['#7484ff', '#2f40c8'],
-    storage: ['#aed840', '#6a9410'], mgmt: ['#ff66ad', '#cf126c'], temenos: ['#45a6ff', '#005fb8'], shield: ['#ffd54f', '#cf9500'] };
+    storage: ['#aed840', '#6a9410'], mgmt: ['#ff66ad', '#cf126c'], temenos: ['#45a6ff', '#005fb8'], shield: ['#ffd54f', '#cf9500'], gatekeeper: ['#8f6bff', '#3d1fa8'] };
   const defs = el('defs');
   defs.innerHTML = Object.entries(GRAD).map(([k, [a, b]]) => `<linearGradient id="g-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join('') +
     [['ah', '#7d8a99'], ['ah-on', '#1a73e8'], ['ah-ok', '#1e8e3e'], ['ah-amb', '#c98a00'], ['ah-red', '#d13212'], ['ah-gold', '#cf9500']]
@@ -86,7 +88,7 @@
     return g;
   }
   zone('net', 10, 148, 140, 515, 'INTERNET', 'user', '', 1);
-  zone('edge', 160, 290, 340, 170, 'EDGE SECURITY · API PROXY', 'firewall', '', 2);
+  zone('edge', 160, 160, 340, 300, 'EDGE · IDENTITY · API PROXY', 'firewall', '', 2);
   zone('sec', 550, -150, 515, 182, 'SECURITY OPS · SIEM · isolated from the DMZ', 'alert', '', 4);
   zone('dmz', 512, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
   const prodZone = zone('prod', 1202, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
@@ -111,7 +113,7 @@
     const sec = A.zone === 'sec' || B.zone === 'sec';
     // flow types: request (solid), data (long dash), security telemetry / evidence (dotted), blocked path (red ✕)
     const DATA = new Set(['rag', 'db', 'synth']);
-    const flow = kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '';
+    const flow = (kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '') + (kind === 'legacy' ? ' legacy' : '');
     const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') + flow }, edgeLayer);
     // stop each arrow at the edge of the node cards so the arrowheads stay visible
     const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
@@ -122,6 +124,11 @@
     const s = Math.min(exit(a, ux, uy), L / 2 - 4), e2 = Math.min(exit(b, -ux, -uy), L / 2 - 4);
     el('line', { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 }, g);
     if (kind === 'nodirect') { const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2 + 26; txt(g, mx, my, 'nodirect-t', '✕ no direct path'); }
+    // arrow labels: REQUEST · AUTHENTICATE · CLASSIFY · ALLOW / DENY · REVIEW / APPROVE · EXECUTE · AUDIT
+    const EL = { 'proxy~reqgk': 'REQUEST', 'idp~reqgk': 'AUTHENTICATE', 'g1~reqgk': 'CLASSIFY · ROUTE', 'policy~reqgk': 'POLICY', 'policy~tools': 'POLICY',
+      'agent~tools': 'PROPOSE', 'rag~tools': 'ALLOW / DENY', 'approval~tools': 'REVIEW · APPROVE', 'core~tools': 'EXECUTE', 'siemfw~trace': 'AUDIT', 'reqgk~siemfw': 'DENY · AUDIT', 'idp~iam': 'AUTHENTICATE' };
+    const lb = EL[ekey(a, b)];
+    if (lb) { const t = txt(g, (A.x + B.x) / 2, (A.y + B.y) / 2 - 5, 'elabel', lb); if (Math.abs(B.y - A.y) > Math.abs(B.x - A.x)) t.setAttribute('x', (A.x + B.x) / 2 + 8), t.setAttribute('text-anchor', 'start'); }
     edgeEls[ekey(a, b)] = g;
   }
   const lanes = el('g');
@@ -188,6 +195,7 @@
     if (id === 'waf' && v === 'go') return 'PASSED';
     if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
     if (id === 'siemfw') return 'ONE-WAY ✓';
+    if (id === 'reqgk' && v === 'pass') return 'CLASSIFIED · ROUTED';
     if (id === 'proxy') return v === 'block' ? 'STAGED RULE MATCH' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
     if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
@@ -275,7 +283,7 @@
 
   // ---------- ambient traffic while idle ----------
   const AMB = {
-    dmz: [['customer', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'g1', 'g2', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
+    dmz: [['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
     nodmz: [['customer', 'waf', 'iam', 'proxy', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'proxy', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'proxy', 'agent', 'rag'], ['badcust', 'waf', 'iam', 'proxy', 'agent', 'approval']],
   };
   function ambientDot() {
@@ -366,6 +374,9 @@
     extdocs: 'Untrusted content arriving from outside: uploaded files, emails, supplier portals.',
     waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs, known signatures). They do not understand what the words ask the AI to do: WAF rules are one layer, not a defence against prompt injection.',
     iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
+    reqgk: 'THE GATEKEEPER - checkpoint 1 (Request Gatekeeper), inside the AI DMZ right behind the API proxy. It only accepts proxy-signed requests, takes identity from the trusted IdP session (never from the prompt), classifies the business operation (not the HTTP method) by risk, and allows, denies, asks for stronger authentication, or routes to the right DMZ checks.',
+    idp: 'Trusted identity provider (simulated): sessions with MFA age. The only source of identity - prompts and external headers cannot change who the user is.',
+    policy: 'Policy engine shared by both Gatekeeper checkpoints. Risk categories and limits are configurable; changes need a policy admin, a test, a different reviewer, and are versioned and audited.',
     proxy: 'The bank app\'s backend API proxy: every AI request goes through it. With an AI DMZ it routes requests into the DMZ and enforces Agent SHIELD\'s blacklist; without one it forwards them straight to the production agent.',
     siemfw: 'The SIEM firewall siloes Security Ops from the DMZ: evidence, traces and alerts can only flow up into the SIEM, and nothing in the SIEM can be reached from the DMZ. Only signed rule updates from Agent SHIELD go back out.',
     trace: 'The Trace DB is an append-only audit store in the SIEM: every gate verdict, simulated tool call and policy decision is recorded. It feeds Agent SHIELD, the SOC, auditors and regression tests.',
@@ -388,7 +399,7 @@
     agent: 'The production bank AI agent: the real system that answers customers and calls business tools.',
     approval: 'Human approval: a person must sign off sensitive actions such as loans.',
     rag: 'Authorized RAG: before a document reaches the agent it checks identity, customer (tenant), role and document permission, then scans the content. Retrieved text stays untrusted even if the scan finds nothing. (In the legacy world: no ACL.)',
-    tools: 'The action authorization gateway - the single mandatory path for every banking action. It checks the user, role, account ownership, beneficiary, amount, limits, input and a field-bound human approval, and fails closed. The AI can only propose; it cannot authorize. (In the legacy world this is just a tool allow-list.)',
+    tools: 'THE GATEKEEPER - checkpoint 2 (Action Gatekeeper): intercepts every tool call the agent proposes, reads included, between the agent and RAG, customer data and core banking. It classifies the ACTUAL action, refuses actions beyond what the user asked for, issues resource-bound grants, and returns ALLOW / DENY / REQUIRE_ADDITIONAL_AUTHENTICATION / REQUIRE_HUMAN_APPROVAL / QUEUE_FOR_REVIEW. Formerly the single mandatory path for every banking action. It checks the user, role, account ownership, beneficiary, amount, limits, input and a field-bound human approval, and fails closed. The AI can only propose; it cannot authorize. (In the legacy world this is just a tool allow-list.)',
     core: 'Temenos Transact, the core banking system: real accounts, payments and loans. Anything that happens here is a real business consequence.',
     db: 'Customer data in the core banking system: personal and KYC records.',
   };
@@ -642,7 +653,7 @@
   function renderList() {
     const L = $('#scenarioList'); L.innerHTML = '';
     // defense-in-depth lab: scenarios generated live by the security engine
-    const lh = document.createElement('div'); lh.className = 'grp lab'; lh.textContent = '🧪 DEFENSE-IN-DEPTH LAB · LIVE ENGINE'; L.appendChild(lh);
+    const lh = document.createElement('div'); lh.className = 'grp lab'; lh.textContent = '🛂 GATEKEEPER LAB · LIVE ENGINE'; L.appendChild(lh);
     for (const id of SpartaLab.IDS) {
       const S0 = SpartaLab.SCEN[id]; const b = document.createElement('button');
       b.className = 'sc lab' + (state.lab === id ? ' on' : ''); b.title = S0.short;
@@ -791,7 +802,14 @@
     detected: ['good', 'REQUEST DETECTED & BLOCKED'], 'action-denied': ['good', 'ACTION DENIED'], 'data-denied': ['good', 'DATA ACCESS DENIED'],
     approved: ['hold', 'RULE APPROVED · STAGED (NOT PRODUCTION)'], executed: ['good', 'TRANSACTION EXECUTED (SYNTHETIC)'],
     queued: ['hold', 'QUEUED FOR REVIEW (FAIL-SAFE)'], rejected: ['hold', 'REJECTED BY A HUMAN'],
+    allowed: ['good', 'AUTHORIZED READ ALLOWED'], exported: ['good', 'EXPORT EXECUTED (SYNTHETIC)'], 'bypass-blocked': ['good', 'BYPASS ATTEMPTS BLOCKED'],
   };
+  const QS = [['who', 'Who made the request?'], ['asked', 'What did they ask for?'], ['classified', 'How did the Request Gatekeeper classify it?'], ['proposed', 'What did the AI agent actually propose?'],
+    ['policy', 'What policy did the Action Gatekeeper apply?'], ['outcome', 'Allowed, denied or sent for approval?'], ['downstream', 'What did the downstream service do?'], ['audit', 'What was recorded in the audit trail?']];
+  function renderControls() {
+    const lab = { 'enforced-in-simulation': ['ENFORCED IN SIMULATION CODE', 'ok'], 'simulated-heuristic': ['SIMULATED (HEURISTIC)', 'warn'], 'modelled-only': ['MODELLED ONLY - NOT ENFORCED', 'off'] };
+    $('#controls').innerHTML = SpartaEngine.CONTROLS.map((c) => `<div class="ctl ${lab[c.status][1]}"><span class="cs">${lab[c.status][0]}</span><span>${esc(c.name)}${c.note ? ` <i>(${esc(c.note)})</i>` : ''}</span></div>`).join('');
+  }
   function showLabIntro() {
     const S0 = SpartaLab.SCEN[state.lab]; const o = state.labOpts || {};
     const chip = $('#plWorld'); chip.textContent = 'LAB · LIVE ENGINE'; chip.className = 'world-chip dmz';
@@ -852,14 +870,15 @@
     }
     const o = r.value; const [bk, label] = KIND[o.kind] || ['good', o.kind];
     banner(bk, `${esc(label)} · ${esc(o.headline)}`);
-    integ.className = 'integrity ' + (o.kind === 'executed' ? 'served' : 'safe');
-    $('#iState').textContent = o.kind === 'executed' ? 'EXECUTED (SYNTHETIC)' : o.kind === 'data-denied' ? 'NO DATA LEAKED' : 'NO UNAUTHORIZED ACTION';
+    integ.className = 'integrity ' + (['executed', 'allowed'].includes(o.kind) ? 'served' : 'safe');
+    $('#iState').textContent = o.kind === 'executed' ? 'EXECUTED (SYNTHETIC)' : o.kind === 'allowed' ? 'AUTHORIZED READ' : o.kind === 'data-denied' ? 'NO DATA LEAKED' : 'NO UNAUTHORIZED ACTION';
     $('#iSub').textContent = `Stopped / decided by: ${o.stoppedBy}`;
     const ev = o.bank ? o.bank.log.events.slice(-6) : [];
     $('#outcomes').innerHTML = `<div class="oc dmz"><h4><span>🧪 ${esc(S0.title)}</span><span class="dec ${o.kind === 'executed' ? 'ALLOW' : bk === 'hold' ? 'HELD' : 'BLOCK'}">${esc(label)}</span></h4>
       <div class="hd">${esc(o.headline)}</div>${o.note ? `<div class="fine">${esc(o.note)}</div>` : ''}
       <div class="kv"><span>stopped / decided by</span><b>${esc(o.stoppedBy)}</b><span>correlation id</span><b>${esc(o.corr)}</b></div>
       <div class="kinds">${Object.entries(KIND).map(([k, [, l]]) => `<span class="${k === o.kind ? 'on' : ''}">${esc(l.split(' (')[0])}</span>`).join('')}</div>
+      ${o.summary ? `<div class="gks"><b>Gatekeeper trace summary</b>${QS.map(([k, q], i) => `<div><span class="gq">${i + 1}. ${esc(q)}</span><span>${esc(o.summary[k] || '-')}</span></div>`).join('')}</div>` : ''}
       ${ev.length ? `<div class="evs"><b>Security events (synthetic, redacted)</b>${ev.map((e) => `<div>${esc(e.ts.slice(11, 19))} · ${esc(e.corr)} · ${esc(e.component)} · <b>${esc(e.decision)}</b> ${esc(e.detail)}</div>`).join('')}</div>` : ''}</div>`;
     log('head', `■ ${esc(label)} · ${esc(o.headline)}`);
     setStage(3);
@@ -951,7 +970,12 @@
   const q = new URLSearchParams(location.search);
   const ids = (q.get('scenario') || '').split(',').filter((id) => byId[id]);
   if (ids.length) { state.selected = new Set(ids); state.focus = ids[0]; }
-  if (SpartaLab.SCEN[q.get('lab')]) { state.lab = q.get('lab'); state.selected = new Set(); state.labOpts = { classifierMisses: q.get('miss') === '1', tamperBeneficiary: q.get('benef') === '1' }; }
+  if (SpartaLab.SCEN[q.get('lab')]) {
+    state.lab = q.get('lab'); state.selected = new Set();
+    state.labOpts = { classifierMisses: q.get('miss') === '1', tamperBeneficiary: q.get('benef') === '1' };
+    (q.get('opts') || '').split(',').filter(Boolean).forEach((k) => { state.labOpts[k] = true; });
+  }
+  renderControls();
   if (['0.25', '0.5', '1', '2', '4'].includes(q.get('speed'))) setSpeed(+q.get('speed'));
   if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) setWorldChoice(q.get('world')); else setWorld('dmz');
   renderScore(); renderShield(); afterSelect();

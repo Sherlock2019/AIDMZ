@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261127-did">
+<link rel="stylesheet" href="styles.css?v=20261127-gk">
 </head>
 <body>
 <header class="top">
@@ -119,6 +119,10 @@
       <div id="shieldRules"></div>
       <button id="resetShield" class="ghost tiny">Reset SHIELD memory</button>
     </div>
+    <details class="ctlbox" open>
+      <summary>Controls: enforced in simulation code vs modelled only</summary>
+      <div id="controls"></div>
+    </details>
     <div class="stage-title small">Scoreboard</div>
     <div id="score" class="score"></div>
     <button id="resetScore" class="ghost tiny">Reset scoreboard</button>
@@ -131,9 +135,9 @@
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="engine.js?v=20261127-did"></script>
-<script src="lab.js?v=20261127-did"></script>
-<script src="scenarios.js?v=20261127-did"></script>
-<script src="app.js?v=20261127-did"></script>
+<script src="engine.js?v=20261127-gk"></script>
+<script src="lab.js?v=20261127-gk"></script>
+<script src="scenarios.js?v=20261127-gk"></script>
+<script src="app.js?v=20261127-gk"></script>
 </body>
 </html>
