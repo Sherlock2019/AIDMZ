@@ -154,7 +154,7 @@ On the map, request flows are **solid**, data flows **dashed blue**, telemetry *
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # http://127.0.0.1:8960
-./start.sh test       # 178 tests (node --test)
+./start.sh test       # 175 tests (node --test)
 ```
 
 **Gatekeeper lab deep links:**

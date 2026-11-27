@@ -95,7 +95,7 @@ tests/              node --test integrity checks on the scenario book
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # → http://127.0.0.1:8960
-./start.sh test       # 178 tests (scenario integrity + Gatekeeper engine + lab scenarios)
+./start.sh test       # 175 tests (scenario integrity + Gatekeeper engine + lab scenarios)
 ./start.sh stop | status | restart
 ```
 
