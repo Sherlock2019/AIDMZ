@@ -48,7 +48,7 @@
         <button data-w="both" class="on">Both, one after the other</button>
       </div>
       <div class="seg tb mini" id="speedSeg" title="Speed">
-        <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
+        <button data-s="0.25" title="4× slower">0.25×</button><button data-s="0.5" title="2× slower">0.5×</button><button data-s="1" class="on">Normal</button><button data-s="2">2×</button><button data-s="4">4×</button>
       </div>
       <button id="launchBtn" class="primary hint">⚡ SIMULATE ATTACK</button>
       <button id="stopBtn" class="ghost">■ Stop</button>
@@ -62,6 +62,12 @@
     <div class="payload" id="payload">
       <div class="pl-head"><span id="plWorld" class="world-chip">-</span><span id="plFrom"></span><span id="plTag" class="tag"></span></div>
       <div id="plText" class="pl-text"></div>
+    </div>
+    <div class="narr idle" id="narr">
+      <div class="n-head"><span class="n-step" id="nStep">WHAT'S HAPPENING</span><span class="n-node" id="nNode"></span><span class="n-badge" id="nBadge"></span></div>
+      <div class="n-what" id="nWhat">Press ⚡ SIMULATE ATTACK: each step will be explained here.</div>
+      <div class="n-layer" id="nLayer"></div>
+      <div class="n-why" id="nWhy"></div>
     </div>
     <div class="viewer" id="viewer">
       <svg id="net" viewBox="0 0 1500 770" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>

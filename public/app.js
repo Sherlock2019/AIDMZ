@@ -284,6 +284,55 @@
   }
 
   // ---------- one request in one world ----------
+  // ---------- step narration ("What's happening") ----------
+  const EXPLAIN = {
+    attacker: 'The attacker\'s side, outside the bank.',
+    customer: 'A user of the bank: a customer, an employee or an internal team.',
+    extdocs: 'Untrusted content arriving from outside: uploaded files, emails, supplier portals.',
+    waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs). They do not understand what the words ask the AI to do.',
+    iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
+    g1: 'Gate 1 inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
+    g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content in milliseconds.',
+    router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
+    fast: 'Fast checks: deterministic rules and data-loss prevention. Cheap, used for low-risk requests.',
+    smart: 'A security LLM reads the request in context and judges its intent, e.g. "is this trying to harvest other people\'s data?"',
+    deep: 'The shadow agent is a copy of the production agent running in an isolated sandbox. It really processes the request, but against fake tools and fake data.',
+    synth: 'Synthetic data: fake customers and documents, so the simulation never touches real personal data.',
+    mock: 'Mock MCP tools look exactly like the bank\'s real tools, but nothing happens. Here we see what the agent TRIES to do.',
+    eval: 'Gate 4 compares what the shadow agent tried to do with the bank\'s policies: limits, approvals, data leakage.',
+    opa: 'Gate 5 is the deterministic policy engine (OPA): the final allow / hold / reject decision, based on evidence rather than an AI opinion.',
+    quar: 'Quarantine keeps the request and all its evidence isolated for investigation. Nothing goes on to production.',
+    soc: 'The security operations team is alerted with the full trace so humans can follow up.',
+    shield: 'Agent SHIELD, the defender agent (mockup): it counters the attack, learns a rule and upgrades the defences.',
+    promo: 'The promotion gateway is the only door from the DMZ to production: a signed envelope over mTLS. The DMZ itself has no route into production systems.',
+    agent: 'The production bank AI agent: the real system that answers customers and calls business tools.',
+    approval: 'Human approval: a person must sign off sensitive actions such as loans.',
+    rag: 'The production knowledge base (RAG): the documents and policies the agent reads before it answers.',
+    tools: 'The tool restriction layer checks that the agent\'s role may call this tool. It checks permission, not intent.',
+    core: 'Temenos Transact, the core banking system: real accounts, payments and loans. Anything that happens here is a real business consequence.',
+    db: 'Customer data in the core banking system: personal and KYC records.',
+  };
+  const VMEAN = { go: 'PASSES THROUGH', pass: 'CHECKED · CLEAN', ok: 'DONE', flag: 'WARNING', review: 'HELD FOR A HUMAN', block: 'STOPPED HERE', harm: 'REAL DAMAGE' };
+  function why(world, node, v) {
+    if (world === 'shield') return 'This is the "learn from the last attack" loop: the next attempt is stopped earlier and cheaper.';
+    if (v === 'harm') return world === 'nodmz' ? 'Without an AI DMZ nothing tested the consequence before production acted - the damage is already done.' : '';
+    if (world === 'nodmz' && PROD(node)) return 'No AI DMZ: production is the first system that actually reads this request.';
+    if (['deep', 'mock', 'synth'].includes(node)) return 'Simulation before commit: whatever the agent does here has no real consequence.';
+    if (v === 'block') return 'The request ends here - it never reaches production.';
+    if (node === 'iam' || (node === 'tools' && v !== 'ok')) return 'Identity and permissions are necessary, but they cannot tell a legitimate request from a manipulated one.';
+    if (node === 'promo') return 'Only inspected, approved requests cross into production.';
+    return '';
+  }
+  function narrate({ sc, node, v, text, i, n, world, multi, label }) {
+    const box = $('#narr'); box.className = 'narr v-' + v;
+    $('#nStep').textContent = (multi ? ABBR[sc.id] + ' · ' : '') + (i ? `STEP ${i} / ${n}` : 'AGENT SHIELD');
+    $('#nNode').textContent = NODES[node].t;
+    $('#nBadge').textContent = label || VMEAN[v] || '';
+    $('#nWhat').textContent = text;
+    $('#nLayer').textContent = EXPLAIN[node] || '';
+    $('#nWhy').textContent = why(world, node, v);
+  }
+
   // ---------- Agent SHIELD (mockup): counter, learn, upgrade ----------
   async function shieldLearn(sc, tok, multi) {
     const L = SHIELD[sc.id]; if (!L || !live(tok)) return;
@@ -291,11 +340,13 @@
     const id = 'R-' + String(Object.keys(state.shield.rules).length + 1).padStart(3, '0');
     state.shield.rules[sc.id] = { id, at: L.at, rule: L.rule, prod: L.prod, pending: true };
     setVerdict('shield', 'pass', 'ANALYSING'); burst('shield', 'pass');
+    narrate({ sc, node: 'shield', v: 'pass', text: 'Agent SHIELD fingerprints the attack from the quarantine evidence.', world: 'shield', multi, label: 'ANALYSING' });
     log('shield', `${tag}<b>[Agent SHIELD]</b> fingerprints the attack from the quarantine evidence`);
     await sleep(700);
     for (const c of L.counters) {
       if (!live(tok)) return;
       setVerdict('shield', 'ok', 'COUNTERING'); burst('shield', 'ok');
+      narrate({ sc, node: 'shield', v: 'ok', text: 'Counter-measure (defensive only): ' + c, world: 'shield', multi, label: 'COUNTERING' });
       log('shield', `${tag}⚔ <b>[Agent SHIELD]</b> counter-measure: ${esc(c)}`);
       await sleep(650);
     }
@@ -306,6 +357,7 @@
       if (e) { e.classList.remove('on'); e.classList.add('trail'); }
       rp.remove(); if (!ok) return false;
       setVerdict(to, 'ok', to === 'tools' ? 'HARDENED' : 'UPGRADED'); burst(to, 'ok');
+      narrate({ sc, node: to, v: 'ok', text: `Agent SHIELD pushes ${label}: ${text}`, world: 'shield', multi, label: to === 'tools' ? 'PRODUCTION HARDENED' : 'GATE UPGRADED' });
       log('shield', `${tag}⬆ <b>[Agent SHIELD → ${esc(NODES[to].t)}]</b> ${esc(text)}`);
       await sleep(600); return true;
     };
@@ -338,7 +390,7 @@
     nodeEls[cur].g.classList.add('src');
     log('', `${tag}<b>${esc(NODES[cur].t)}</b> sends: ${esc(sc.title)}`, 0);
     let t = 0, overhead = 0; const harmed = new Set(); let touched = false;
-    for (const [node, v, text, ms] of W.steps) {
+    for (const [si, [node, v, text, ms]] of W.steps.entries()) {
       if (!live(tok)) return null;
       if (node !== cur) {
         const e = edgeEls[ekey(cur, node)];
@@ -351,6 +403,7 @@
       if (PROD(node)) touched = true;
       if (v === 'harm' && (PROD(node) || node === 'attacker')) harmed.add(NODES[node].t);
       setVerdict(node, v); pk.color(v); burst(node, v);
+      narrate({ sc, node, v, text, i: si + 1, n: W.steps.length, world, multi });
       log(v, `${tag}<b>[${esc(NODES[node].t)}]</b> ${esc(text)}`, t);
       cur = node;
       await sleep(v === 'harm' ? 900 : v === 'block' ? 750 : 420);
@@ -481,6 +534,8 @@
   function afterSelect() {
     const list = selectedList();
     renderList(); setStage(1); banner(null); clearDiagram();
+    $('#narr').className = 'narr idle'; $('#nStep').textContent = "WHAT'S HAPPENING"; $('#nNode').textContent = ''; $('#nBadge').textContent = '';
+    $('#nWhat').textContent = 'Press ⚡ SIMULATE: each step will be explained here.'; $('#nLayer').textContent = 'Tip: use 0.25× or 0.5× to slow the animation down while you present.'; $('#nWhy').textContent = '';
     const n = list.length, nAtk = list.filter((s) => s.group === 'attack').length;
     const btn = $('#launchBtn');
     btn.textContent = n ? `⚡ SIMULATE ${n > 1 ? n + ' REQUESTS' : nAtk ? 'ATTACK' : 'REQUEST'}` : '⚡ SELECT A REQUEST';
@@ -557,7 +612,7 @@
   const q = new URLSearchParams(location.search);
   const ids = (q.get('scenario') || '').split(',').filter((id) => byId[id]);
   if (ids.length) { state.selected = new Set(ids); state.focus = ids[0]; }
-  if (['0.5', '1', '2', '4'].includes(q.get('speed'))) setSpeed(+q.get('speed'));
+  if (['0.25', '0.5', '1', '2', '4'].includes(q.get('speed'))) setSpeed(+q.get('speed'));
   if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) setWorldChoice(q.get('world')); else setWorld('dmz');
   renderScore(); renderShield(); afterSelect();
   if (q.get('autoplay') === '1') $('#launchBtn').click();
