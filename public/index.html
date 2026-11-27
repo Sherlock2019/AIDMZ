@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPARTA AI Bastion DMZ · Red-team simulator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">Λ</div>
+    <div>
+      <div class="name">SPARTA · AI BASTION DMZ</div>
+      <div class="sub">Red-team simulator: test the consequences before allowing the action</div>
+    </div>
+  </div>
+  <div class="hero">
+    <span class="h1">Without a DMZ the enemy is already inside the castle.</span>
+    <span class="h2">With the AI Bastion every request walks the narrow pass first.</span>
+  </div>
+  <div class="badge-ill">ILLUSTRATIVE SIMULATION</div>
+</header>
+
+<main class="grid">
+  <!-- Stage 1 + 2 -->
+  <aside class="col left">
+    <div class="stage-title"><span class="num">1</span> Choose the request</div>
+    <div id="scenarioList" class="list"></div>
+
+    <div class="stage-title"><span class="num">2</span> Choose the world</div>
+    <div class="seg" id="worldSeg">
+      <button data-w="nodmz">Without AI DMZ</button>
+      <button data-w="dmz">With AI DMZ</button>
+      <button data-w="both" class="on">Both, one after the other</button>
+    </div>
+    <div class="row">
+      <button id="launchBtn" class="primary">▶ LAUNCH</button>
+      <button id="stopBtn" class="ghost">■ Stop</button>
+    </div>
+    <div class="row speed">
+      <span>Speed</span>
+      <div class="seg mini" id="speedSeg">
+        <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
+      </div>
+    </div>
+    <button id="campaignBtn" class="campaign">☠ Run the full red-team campaign</button>
+    <p class="fine">Runs every request in both worlds and fills the scoreboard.</p>
+  </aside>
+
+  <!-- Stage 2 viewer -->
+  <section class="col center">
+    <div class="stages" id="stages">
+      <span data-st="1">1 · Choose</span><i>→</i>
+      <span data-st="2">2 · Watch it hit the network</span><i>→</i>
+      <span data-st="3">3 · Outcome</span>
+    </div>
+    <div class="payload" id="payload">
+      <div class="pl-head"><span id="plWorld" class="world-chip">-</span><span id="plFrom"></span><span id="plTag" class="tag"></span></div>
+      <div id="plText" class="pl-text">Pick a request on the left, then press LAUNCH.</div>
+    </div>
+    <div class="viewer" id="viewer">
+      <svg id="net" viewBox="0 0 1280 680" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
+      <div class="banner" id="banner"></div>
+    </div>
+    <div class="legend">
+      <span class="lg fast">FAST 20–100 ms · rules, DLP</span>
+      <span class="lg smart">SMART 0.2–1 s · security LLM</span>
+      <span class="lg deep">DEEP 2–10 s · shadow agent</span>
+      <span class="lg block">BLOCK · as early as possible</span>
+      <span class="lg note">Latency budgets are engineering targets from the concept paper, not measurements.</span>
+    </div>
+    <div class="log" id="log"></div>
+  </section>
+
+  <!-- Stage 3 -->
+  <aside class="col right">
+    <div class="stage-title"><span class="num">3</span> Outcome</div>
+    <div id="integrity" class="integrity idle">
+      <div class="i-label">PRODUCTION AI (BANK)</div>
+      <div class="i-state" id="iState">waiting</div>
+      <div class="i-sub" id="iSub">Launch a request to see what reaches production.</div>
+    </div>
+    <div id="outcomes"></div>
+    <div class="stage-title small">Scoreboard</div>
+    <div id="score" class="score"></div>
+    <button id="resetScore" class="ghost tiny">Reset scoreboard</button>
+  </aside>
+</main>
+
+<footer class="foot">
+  Scripted, illustrative scenarios built from the SPARTA AI Bastion concept paper. No real bank, attack or AI model is involved; amounts and scores are illustrative.
+  Passing a simulation does not guarantee safe production behaviour: production keeps its own authorisation and human approval.
+</footer>
+
+<script src="scenarios.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

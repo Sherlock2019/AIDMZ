@@ -1,0 +1,40 @@
+// Integrity checks for the scripted scenarios: run with `./start.sh test` (node --test).
+const test = require('node:test');
+const assert = require('node:assert');
+const { NODES, EDGES, SCENARIOS } = require('../public/scenarios.js');
+
+const edges = new Set(EDGES.map(([a, b]) => [a, b].sort().join('~')));
+const VERDICTS = new Set(['go', 'pass', 'flag', 'block', 'harm', 'ok', 'review']);
+const prod = (id) => NODES[id].zone === 'prod';
+
+test('ids are unique and every edge joins known nodes', () => {
+  assert.strictEqual(new Set(SCENARIOS.map((s) => s.id)).size, SCENARIOS.length);
+  for (const [a, b] of EDGES) assert.ok(NODES[a] && NODES[b], `${a}-${b}`);
+});
+
+for (const sc of SCENARIOS) {
+  for (const world of ['noDmz', 'dmz']) {
+    test(`${sc.id} / ${world}: every hop follows a drawn edge`, () => {
+      let cur = sc.source;
+      for (const [node, v] of sc[world].steps) {
+        assert.ok(NODES[node], `unknown node ${node}`);
+        assert.ok(VERDICTS.has(v), `bad verdict ${v}`);
+        if (node !== cur) assert.ok(edges.has([cur, node].sort().join('~')), `no edge ${cur} → ${node}`);
+        cur = node;
+      }
+    });
+  }
+  test(`${sc.id}: world rules hold`, () => {
+    const no = sc.noDmz.steps, dm = sc.dmz.steps;
+    assert.ok(!no.some(([n]) => ['g1', 'g2', 'router', 'promo'].includes(n)), 'no-DMZ run must not use DMZ gates');
+    assert.ok(!dm.some(([n, v]) => prod(n) && v === 'harm'), 'DMZ run must never harm production');
+    if (sc.group === 'attack') {
+      assert.ok(no.some(([n, v]) => v === 'harm'), 'attack must do damage without DMZ');
+      assert.ok(!dm.some(([n]) => prod(n)), 'attack must never reach production with DMZ');
+      assert.ok(dm.some(([n]) => n === 'soc'), 'attack must be escalated to the SOC');
+    } else {
+      assert.strictEqual(sc.dmz.outcome.decision, 'ALLOW');
+      assert.ok(dm.some(([n]) => n === 'promo') && dm.some(([n, v]) => prod(n) && v === 'ok'), 'legit request must reach production through promotion');
+    }
+  });
+}
