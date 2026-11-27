@@ -20,7 +20,7 @@
     router: { x: 805, y: 380, w: 104, t: 'Risk router', s: 'fast·smart·deep', zone: 'dmz' },
     smart: { x: 920, y: 225, w: 104, t: 'Security LLM', s: 'smart path', zone: 'dmz' },
     fast: { x: 920, y: 380, w: 104, t: 'Fast checks', s: 'rules · DLP', zone: 'dmz' },
-    deep: { x: 920, y: 535, w: 104, t: 'Shadow agent', s: 'sandbox', zone: 'dmz' },
+    deep: { x: 920, y: 535, w: 104, t: 'Gate 3', s: 'shadow agent', zone: 'dmz' },
     mock: { x: 805, y: 610, w: 104, t: 'Mock MCP', s: 'fake tools', zone: 'dmz' },
     synth: { x: 675, y: 610, w: 112, t: 'Synthetic data', s: 'fake customers', zone: 'dmz' },
     eval: { x: 1035, y: 535, w: 104, t: 'Gate 4', s: 'evaluation', zone: 'dmz' },
@@ -36,8 +36,9 @@
 
     agent: { x: 1254, y: 380, w: 108, t: 'Bank AI agent', s: 'production', zone: 'prod' },
     approval: { x: 1260, y: 220, w: 108, t: 'Human approval', s: 'loan officer', zone: 'prod' },
-    rag: { x: 1260, y: 545, w: 108, t: 'Production RAG', s: 'policies · docs', zone: 'prod' },
-    tools: { x: 1388, y: 380, w: 96, t: 'Tool restriction', s: 'MCP allow-list', zone: 'prod' },
+    rag: { x: 1260, y: 545, w: 108, t: 'Authorized RAG', s: 'per-customer ACL', zone: 'prod' },
+    tools: { x: 1388, y: 380, w: 104, t: 'Action gateway', s: 'authz · limits', zone: 'prod' },
+    outchk: { x: 1388, y: 225, w: 104, t: 'Output check', s: 'DLP · destinations', zone: 'prod' },
 
     core: { x: 1525, y: 300, w: 140, t: 'Temenos Transact', s: 'payments · loans', zone: 'prod', backend: true },
     db: { x: 1525, y: 475, w: 140, t: 'Customer data', s: 'Temenos party · KYC', zone: 'prod', backend: true },
@@ -55,6 +56,8 @@
     ['agent', 'approval'], ['agent', 'rag'], ['agent', 'tools'], ['approval', 'tools'],
     ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'],
     ['proxy', 'agent', 'bypass'],
+    ['agent', 'outchk'],
+    ['agent', 'core', 'nodirect'], // drawn as a blocked path: the agent has no direct route to core banking
     ['quar', 'shield'], ['shield', 'soc'],
     // Agent SHIELD's signed rule updates go back out through the SIEM firewall
     ['shield', 'siemfw', 'shield'], ['siemfw', 'proxy', 'shield'], ['siemfw', 'waf', 'shield'], ['siemfw', 'g1', 'shield'], ['siemfw', 'g2', 'shield'],
@@ -422,7 +425,7 @@
     // before it reaches the DMZ gates (the gate rule and production hardening stay as a second line).
     const [waf, iam] = sc.dmz.steps;
     return viaSiemFirewall([waf, iam,
-      S('proxy', 'block', `BLACKLISTED attack type (${ruleId || 'SHIELD rule'}) - fingerprint matches the last attack: stopped on sight`, 4),
+      S('proxy', 'block', `Matched approved, staged SHIELD rule ${ruleId || ''} (exact phrase). Note: a rephrased variant would not match this rule`, 4),
       S('quar', 'block', 'Evidence kept', 5),
       S('soc', 'review', 'SOC informed: blacklisted attack replayed and blocked automatically', 5)]);
   }

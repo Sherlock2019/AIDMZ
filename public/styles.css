@@ -337,6 +337,44 @@ svg.w-dmz .edge.bypass { opacity: 0; }
 .sh-ver { font: 700 11px var(--mono); padding: 1px 7px; border: 1px solid #c99400; border-radius: 10px; color: #c99400; }
 .sh-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .tracedot { fill: #7aa116; stroke: #fff; stroke-width: 1; }
+/* flow types on the map */
+.edge.tele:not(.on):not(.trail) line { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.edge.data:not(.on):not(.trail) line { stroke-dasharray: 7 4; stroke: #3b48cc; stroke-opacity: .6; }
+.edge.nodirect line { stroke: #d13212 !important; stroke-dasharray: 5 5; stroke-width: 2; marker-end: none !important; opacity: .75; }
+.nodirect-t { font: 800 12px var(--sans); fill: #d13212; }
+.legend.flows .fl { font: 11px var(--sans); padding: 2px 8px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); }
+.fl.data { color: #3b48cc; } .fl.tele { color: #7aa116; } .fl.blk { color: #d13212; font-weight: 700; } .fl.note { border: 0; background: none; color: var(--dim); }
+/* lab */
+.grp.lab { color: #7b3fe4; }
+.sc.lab { border-left: 3px solid #7b3fe4; }
+.r.lab { color: #7b3fe4; border: 1px solid #7b3fe4; }
+.lab-opt { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; padding: 6px 8px; background: var(--bg-2); border: 1px dashed #7b3fe4; border-radius: 8px; cursor: pointer; }
+.tracebox { border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); padding: 8px; }
+.tracebox[hidden] { display: none; }
+.tb-title { font: 800 11px var(--sans); letter-spacing: .06em; color: #7b3fe4; margin-bottom: 6px; }
+.tb-scroll { max-height: 260px; overflow: auto; }
+table.trace { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.trace th { position: sticky; top: 0; background: var(--bg-3); text-align: left; font: 800 10.5px var(--sans); color: var(--muted); padding: 4px 6px; border-bottom: 2px solid var(--line-2); }
+table.trace td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.trace td:nth-child(3), table.trace td:nth-child(5) { max-width: 320px; }
+table.trace tr.v-block td:nth-child(4) { color: var(--fail); } table.trace tr.v-harm td:nth-child(4) { color: var(--fail); }
+table.trace tr.v-flag td:nth-child(4), table.trace tr.v-review td:nth-child(4) { color: var(--amber); }
+table.trace tr.v-ok td:nth-child(4), table.trace tr.v-pass td:nth-child(4) { color: var(--pass); }
+table.trace tr:last-child td { background: var(--v-pass); }
+.kinds { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.kinds span { font: 700 9.5px var(--sans); padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--dim); }
+.kinds span.on { background: #7b3fe4; color: #fff; border-color: #7b3fe4; }
+.evs { margin-top: 6px; font: 10.5px var(--mono); color: var(--muted); }
+.evs div { border-top: 1px solid var(--line); padding: 2px 0; }
+/* SHIELD rule lifecycle */
+.lcs, .trs, .rbtn { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.lc { font: 700 9.5px var(--sans); padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--dim); }
+.lc.done { background: var(--v-ok); color: var(--pass); border-color: var(--pass); }
+.lc.cur { background: #c99400; color: #fff; border-color: #c99400; }
+.lc.bad { background: var(--fail); color: #fff; border-color: var(--fail); }
+.tr { font: 700 10px var(--sans); padding: 1px 6px; border-radius: 8px; }
+.tr.true-positive, .tr.true-negative { color: var(--pass); } .tr.missed-attack { color: var(--amber); } .tr.false-positive { color: var(--fail); }
+.rbtn button { font: 700 11px var(--sans); border-radius: 12px; padding: 3px 10px; border: 1px solid #c99400; background: #fff8e1; color: #7a5a00; cursor: pointer; }
 .bl-head { font: 800 11px var(--sans); letter-spacing: .04em; color: #fff; background: #b42318; border-radius: 6px; padding: 4px 8px; margin: 4px 0; }
 .rule { border-top: 1px solid var(--line); padding: 5px 0; font-size: 11.5px; animation: fadein .4s; }
 .rule .rh { display: flex; gap: 8px; font: 10px var(--mono); color: var(--muted); }

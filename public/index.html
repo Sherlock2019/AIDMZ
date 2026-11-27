@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261127-siem">
+<link rel="stylesheet" href="styles.css?v=20261127-did">
 </head>
 <body>
 <header class="top">
@@ -44,7 +44,7 @@
   <section class="col center">
     <div class="toolbar">
       <div class="seg tb" id="worldSeg">
-        <button data-w="nodmz">✗ Without AI DMZ</button>
+        <button data-w="nodmz" title="A legacy bank: tool allow-list only - no AI DMZ, no action gateway, no RAG permissions, no output check">✗ Without AI DMZ (legacy)</button>
         <button data-w="dmz">🛡 With AI DMZ</button>
         <button data-w="both" class="on">Both, one after the other</button>
       </div>
@@ -77,6 +77,11 @@
         <button data-a="no" class="no">No, legit <kbd>N</kbd></button>
         <span class="hist" id="nHist"></span>
       </div>
+      <div class="n-ask" id="nAsk2" hidden></div>
+    </div>
+    <div class="tracebox" id="traceBox" hidden>
+      <div class="tb-title">STEP-BY-STEP TRACE · computed by the simulated security engine · synthetic data</div>
+      <div class="tb-scroll"><table class="trace"><thead><tr><th>#</th><th>Component</th><th>Input</th><th>Decision</th><th>Reason</th><th>Next action</th><th>Status</th></tr></thead><tbody id="traceBody"></tbody></table></div>
     </div>
     <div class="viewer" id="viewer">
       <svg id="net" viewBox="0 -160 1620 940" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
@@ -87,7 +92,14 @@
       <span class="lg smart">SMART 0.2–1 s · security LLM</span>
       <span class="lg deep">DEEP 2–10 s · shadow agent</span>
       <span class="lg block">BLOCK · as early as possible</span>
-      <span class="lg note">Latency budgets are engineering targets from the concept paper, not measurements.</span>
+      <span class="lg note">Latency budgets are engineering targets from the concept paper; all timings shown are illustrative estimates, not measurements.</span>
+    </div>
+    <div class="legend flows">
+      <span class="fl req">── request flow</span>
+      <span class="fl data">─ ─ data flow (RAG, records)</span>
+      <span class="fl tele">· · · security telemetry / evidence (to SIEM)</span>
+      <span class="fl blk">✕ blocked path (agent → core banking)</span>
+      <span class="fl note">Decisions: allow · block · review · simulate · approve · execute · log. Classifier and security-LLM results are probabilistic; no control catches every prompt injection.</span>
     </div>
     <div class="log" id="log"></div>
   </section>
@@ -103,7 +115,7 @@
     </div>
     <div id="outcomes"></div>
     <div class="shieldbox">
-      <div class="sh-head"><span class="sh-ic">🛡</span><div><b>AGENT SHIELD</b> <span id="shieldVer" class="sh-ver">defence v1.0</span><div class="sh-sub">Defender agent (mockup): detect → counter → learn → upgrade the DMZ gates and production tools</div></div></div>
+      <div class="sh-head"><span class="sh-ic">🛡</span><div><b>AGENT SHIELD</b> <span id="shieldVer" class="sh-ver">defence v1.0</span><div class="sh-sub">Defender agent (mockup): counters an attack, then PROPOSES a rule → test → security approval → staged deployment → monitoring → rollback / expiry. It never deploys on its own.</div></div></div>
       <div id="shieldRules"></div>
       <button id="resetShield" class="ghost tiny">Reset SHIELD memory</button>
     </div>
@@ -114,12 +126,14 @@
 </main>
 
 <footer class="foot">
-  Scripted, illustrative scenarios built from the SPARTA AI Bastion concept paper. No real bank, attack or AI model is involved; amounts and scores are illustrative.
+  SIMULATION with synthetic data. The red-team scenarios are scripted; the 🧪 lab scenarios are computed by a simulated security engine. No real bank, payment, customer account or AI model is involved; amounts, scores and timings are illustrative. Not production-ready and no compliance is claimed.
   Passing a simulation does not guarantee safe production behaviour: production keeps its own authorisation and human approval.
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="scenarios.js?v=20261127-siem"></script>
-<script src="app.js?v=20261127-siem"></script>
+<script src="engine.js?v=20261127-did"></script>
+<script src="lab.js?v=20261127-did"></script>
+<script src="scenarios.js?v=20261127-did"></script>
+<script src="app.js?v=20261127-did"></script>
 </body>
 </html>

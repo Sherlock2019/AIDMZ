@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { NODES, EDGES, SCENARIOS, SHIELD, learnedSteps } = require('../public/scenarios.js');
 
-const edges = new Set(EDGES.map(([a, b]) => [a, b].sort().join('~')));
+// the "nodirect" edge is drawn as a BLOCKED path (agent → core banking) and may never be used as a hop
+const edges = new Set(EDGES.filter((e) => e[2] !== 'nodirect').map(([a, b]) => [a, b].sort().join('~')));
 const VERDICTS = new Set(['go', 'pass', 'flag', 'block', 'harm', 'ok', 'review']);
 const prod = (id) => NODES[id].zone === 'prod';
 

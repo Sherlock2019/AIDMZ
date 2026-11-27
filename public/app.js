@@ -12,6 +12,7 @@
     modelfile: 'MODEL FILE', imageinject: 'IMAGE TRAP', sysprompt: 'PROMPT LEAK', outputxss: 'OUTPUT XSS', fakedoc: 'FAKE PAYSLIP', crossaccount: 'ACCOUNT TAKEOVER', deepfake: 'DEEPFAKE CFO', overshare: 'OVERSHARE' };
   const sorted = [...SCENARIOS].sort((a, b) => (a.group === b.group ? 0 : a.group === 'attack' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk]);
   const byId = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
+  let ENG = SpartaEngine.createBank(); // page-level simulated engine (SHIELD rule lifecycle lives here)
   const state = { selected: new Set(['indirect']), focus: 'indirect', world: 'both', speed: 1, runId: 0, running: false, results: {}, shield: { version: 0, rules: {}, early: 0, last: null } };
 
   // ---------- SVG building ----------
@@ -57,7 +58,7 @@
     g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
     deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
     quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], trace: ['db', 'storage'], siemfw: ['firewall', 'mgmt'], promo: ['swap', 'network'],
-    agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['tools', 'identity'],
+    agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['tools', 'identity'], outchk: ['scan', 'security'],
     core: ['bank', 'temenos'], db: ['db', 'temenos'],
   };
   // anchor = centre of the icon tile (edges and packets attach there)
@@ -95,7 +96,7 @@
   txt(foot, 810, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
   const band = el('g', { class: 'toolband' });
   el('rect', { x: 1338, y: 170, width: 86, height: 470, rx: 6 }, band);
-  const bt = txt(band, 1414, 405, 'bandtxt', 'TOOL RESTRICTION LAYER'); bt.setAttribute('transform', 'rotate(-90 1414 405)');
+  const bt = txt(band, 1414, 405, 'bandtxt', 'ACTION AUTHORIZATION LAYER'); bt.setAttribute('transform', 'rotate(-90 1414 405)');
   const ghost = el('g');
   txt(ghost, 808, 300, 'ghost-text', 'NO AI DMZ');
   const g2t = txt(ghost, 808, 328, 'ghost-text', 'every request goes straight to production');
@@ -108,7 +109,10 @@
     const A = { ...NODES[a], ...PT[a] }, B = { ...NODES[b], ...PT[b] };
     const dm = DMZISH.has(A.zone) || DMZISH.has(B.zone);
     const sec = A.zone === 'sec' || B.zone === 'sec';
-    const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') }, edgeLayer);
+    // flow types: request (solid), data (long dash), security telemetry / evidence (dotted), blocked path (red ✕)
+    const DATA = new Set(['rag', 'db', 'synth']);
+    const flow = kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '';
+    const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') + flow }, edgeLayer);
     // stop each arrow at the edge of the node cards so the arrowheads stay visible
     const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
     const exit = (id, dx, dy) => {
@@ -117,6 +121,7 @@
     };
     const s = Math.min(exit(a, ux, uy), L / 2 - 4), e2 = Math.min(exit(b, -ux, -uy), L / 2 - 4);
     el('line', { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 }, g);
+    if (kind === 'nodirect') { const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2 + 26; txt(g, mx, my, 'nodirect-t', '✕ no direct path'); }
     edgeEls[ekey(a, b)] = g;
   }
   const lanes = el('g');
@@ -146,9 +151,9 @@
     el('rect', { class: 'tile', x: -21, y: -35, width: 42, height: 42, rx: 10, style: `fill:url(#g-${cat})` }, g);
     el('rect', { class: 'gloss', x: -19, y: -33, width: 38, height: 16, rx: 8 }, g);
     const ic = el('g', { class: 'ico', transform: 'translate(-12,-26)' }, g); ic.innerHTML = ICONS[icon];
-    txt(g, 0, 24, 'tt', n.t);
-    txt(g, 0, 38, 'ss', n.s);
-    nodeEls[id] = { g, vt: txt(g, 0, -46, 'vt', '') };
+    const tt = txt(g, 0, 24, 'tt', n.t);
+    const ss = txt(g, 0, 38, 'ss', n.s);
+    nodeEls[id] = { g, vt: txt(g, 0, -46, 'vt', ''), tt, ss };
   }
   const untouched = el('g', { class: 'untouched' });
   el('rect', { x: 1212, y: 626, width: 388, height: 30, rx: 6 }, untouched);
@@ -162,7 +167,12 @@
   const live = (tok) => tok === state.runId;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  function setWorld(w) { svg.classList.toggle('w-nodmz', w === 'nodmz'); svg.classList.toggle('w-dmz', w !== 'nodmz'); }
+  // The "without AI DMZ" world is a LEGACY bank: tool allow-list only, no action gateway, no ACL on RAG, no output check.
+  const LEGACY = { tools: ['Tool allow-list', 'legacy · no authz'], rag: ['Production RAG', 'legacy · no ACL'], outchk: ['(no output check)', 'legacy'] };
+  function setWorld(w) {
+    svg.classList.toggle('w-nodmz', w === 'nodmz'); svg.classList.toggle('w-dmz', w !== 'nodmz');
+    for (const id in LEGACY) { const n = nodeEls[id]; if (!n || !n.tt) continue; const [t, s] = w === 'nodmz' ? LEGACY[id] : [NODES[id].t, NODES[id].s]; n.tt.textContent = t; n.ss.textContent = s; }
+  }
   function clearDiagram() {
     for (const id in nodeEls) { nodeEls[id].g.setAttribute('class', 'node z-' + NODES[id].zone); nodeEls[id].vt.textContent = ''; }
     for (const k in edgeEls) edgeEls[k].setAttribute('class', edgeEls[k].getAttribute('class').replace(/\s(on|trail|c-\w+)\b/g, ''));
@@ -178,7 +188,7 @@
     if (id === 'waf' && v === 'go') return 'PASSED';
     if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
     if (id === 'siemfw') return 'ONE-WAY ✓';
-    if (id === 'proxy') return v === 'block' ? 'BLACKLISTED' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
+    if (id === 'proxy') return v === 'block' ? 'STAGED RULE MATCH' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
     if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
   }
@@ -310,7 +320,7 @@
   function log(cls, html, t) {
     const d = document.createElement('div');
     d.className = 'e ' + cls;
-    d.innerHTML = (t != null ? `<span class="t">t=${(t / 1000).toFixed(3)}s</span>` : '') + html;
+    d.innerHTML = (t != null ? `<span class="t" title="illustrative estimate, not a measurement">t≈${(t / 1000).toFixed(3)}s</span>` : '') + html;
     const L = $('#log'); L.appendChild(d); L.scrollTop = L.scrollHeight;
   }
   function setStage(n) { $$('#stages span').forEach((s) => s.classList.toggle('on', +s.dataset.st === n)); }
@@ -320,14 +330,14 @@
       const s = list[0], A = s.about, atk = s.group === 'attack';
       return `<div class="ab-row"><span class="ab-k">${atk ? 'What this attack does' : 'What it is'}</span><span>${esc(A.what)}</span></div>
         <div class="ab-row"><span class="ab-k ${atk ? 'bad' : ''}">${atk ? 'Attacker\'s goal' : 'Goal'}</span><span>${esc(A.goal)}</span></div>
-        <div class="ab-row"><span class="ab-k good">How the AI DMZ ${atk ? 'catches it' : 'handles it'}</span><span>${esc(A.how)}</span></div>`;
+        <div class="ab-row"><span class="ab-k good">How the AI DMZ ${atk ? 'may catch it' : 'handles it'}</span><span>${esc(A.how)}${atk ? ' No single layer catches every attack - the action gateway, approvals and core-banking checks still enforce.' : ''}</span></div>`;
     }
     return list.map((s) => `<div class="ab-row"><span class="ab-k ${s.group === 'attack' ? 'bad' : 'good'}">${esc(ABBR[s.id])}</span><span>${esc(s.about.short)} - ${esc(s.about.goal)}</span></div>`).join('');
   }
   function showPayload(list, world) {
     $('#plAbout').innerHTML = aboutHtml(list);
     const chip = $('#plWorld');
-    chip.textContent = world ? (world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ') : 'READY'; chip.className = 'world-chip ' + (world || '');
+    chip.textContent = world ? (world === 'nodmz' ? 'WITHOUT AI DMZ · LEGACY BANK' : 'WITH AI DMZ') : 'READY'; chip.className = 'world-chip ' + (world || '');
     if (list.length === 1) {
       const sc = list[0];
       $('#plFrom').textContent = 'from: ' + NODES[sc.source].t; $('#plTag').textContent = sc.tag + ' · ' + sc.risk.toUpperCase();
@@ -354,18 +364,19 @@
     attacker: 'The attacker\'s side, outside the bank.',
     customer: 'A user of the bank: a customer, an employee or an internal team.',
     extdocs: 'Untrusted content arriving from outside: uploaded files, emails, supplier portals.',
-    waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs). They do not understand what the words ask the AI to do.',
+    waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs, known signatures). They do not understand what the words ask the AI to do: WAF rules are one layer, not a defence against prompt injection.',
     iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
     proxy: 'The bank app\'s backend API proxy: every AI request goes through it. With an AI DMZ it routes requests into the DMZ and enforces Agent SHIELD\'s blacklist; without one it forwards them straight to the production agent.',
     siemfw: 'The SIEM firewall siloes Security Ops from the DMZ: evidence, traces and alerts can only flow up into the SIEM, and nothing in the SIEM can be reached from the DMZ. Only signed rule updates from Agent SHIELD go back out.',
     trace: 'The Trace DB is an append-only audit store in the SIEM: every gate verdict, simulated tool call and policy decision is recorded. It feeds Agent SHIELD, the SOC, auditors and regression tests.',
     badcust: 'A real, signed-in customer who tries to abuse the bank\'s AI - the attacker is already "inside" the login.',
     g1: 'Gate 1 inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
-    g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content in milliseconds.',
+    g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content. Their scores are probabilistic: they can miss attacks and flag legitimate text.',
     router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
     fast: 'Fast checks: deterministic rules and data-loss prevention. Cheap, used for low-risk requests.',
-    smart: 'A security LLM reads the request in context and judges its intent, e.g. "is this trying to harvest other people\'s data?"',
-    deep: 'The shadow agent is a copy of the production agent running in an isolated sandbox. It really processes the request, but against fake tools and fake data.',
+    smart: 'A security LLM reads the request in context and gives a probabilistic risk opinion. It has no banking tools and cannot authorize transactions or deploy security rules.',
+    deep: 'Gate 3 - the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
+    outchk: 'The output check inspects replies and tool outputs before they leave: no other customer\'s data, no card numbers, no external destinations.',
     synth: 'Synthetic data: fake customers and documents, so the simulation never touches real personal data.',
     mock: 'Mock MCP tools look exactly like the bank\'s real tools, but nothing happens. Here we see what the agent TRIES to do.',
     eval: 'Gate 4 compares what the shadow agent tried to do with the bank\'s policies: limits, approvals, data leakage.',
@@ -376,8 +387,8 @@
     promo: 'The promotion gateway is the only door from the DMZ to production: a signed envelope over mTLS. The DMZ itself has no route into production systems.',
     agent: 'The production bank AI agent: the real system that answers customers and calls business tools.',
     approval: 'Human approval: a person must sign off sensitive actions such as loans.',
-    rag: 'The production knowledge base (RAG): the documents and policies the agent reads before it answers.',
-    tools: 'The tool restriction layer checks that the agent\'s role may call this tool. It checks permission, not intent.',
+    rag: 'Authorized RAG: before a document reaches the agent it checks identity, customer (tenant), role and document permission, then scans the content. Retrieved text stays untrusted even if the scan finds nothing. (In the legacy world: no ACL.)',
+    tools: 'The action authorization gateway - the single mandatory path for every banking action. It checks the user, role, account ownership, beneficiary, amount, limits, input and a field-bound human approval, and fails closed. The AI can only propose; it cannot authorize. (In the legacy world this is just a tool allow-list.)',
     core: 'Temenos Transact, the core banking system: real accounts, payments and loans. Anything that happens here is a real business consequence.',
     db: 'Customer data in the core banking system: personal and KYC records.',
   };
@@ -422,46 +433,80 @@
       log('shield', `${tag}⚔ <b>[Agent SHIELD]</b> counter-measure: ${esc(c)}`);
       await sleep(650);
     }
-    const push = async (to, label, text) => { // signed rule update: SHIELD → SIEM firewall → target
-      const rp = makePacket(sc, false, label); rp.set(PT.shield.x, PT.shield.y);
-      for (const [a, b] of [['shield', 'siemfw'], ['siemfw', to]]) {
-        const e = edgeEls[ekey(a, b)]; if (e) e.classList.add('on', 'c-ok');
-        const ok = await movePacket(rp, a, b, tok);
-        if (e) { e.classList.remove('on'); e.classList.add('trail'); }
-        if (!ok) { rp.remove(); return false; }
-      }
-      rp.remove();
-      const lab = to === 'tools' ? 'HARDENED' : to === 'proxy' ? 'BLACKLIST +1' : to === 'smart' ? 'TAUGHT' : 'UPGRADED';
-      setVerdict(to, 'ok', lab); burst(to, 'ok');
-      narrate({ sc, node: to, v: 'ok', text: `Agent SHIELD pushes ${label}: ${text}`, world: 'shield', multi, label: to === 'tools' ? 'PRODUCTION HARDENED' : to === 'proxy' ? 'BLACKLISTED' : 'GATE UPGRADED' });
-      log('shield', `${tag}⬆ <b>[Agent SHIELD → ${esc(NODES[to].t)}]</b> ${esc(text)}`);
-      await sleep(600); return true;
-    };
-    setVerdict('shield', 'ok', 'LEARNING');
-    if (!(await push(L.at, `RULE ${id}`, L.rule))) return;
-    if (!(await push('smart', `EXAMPLE ${id}`, `The caught attack is added as a reference example to the Security LLM's policy, so it recognises variants`))) return;
-    if (!(await push('proxy', `BLACKLIST ${id}`, `Attack type "${sc.title}" added to the API proxy blacklist - any replay is stopped on sight`))) return;
-    log('block', `${tag}⛔ <b>Blacklist</b>: "${esc(sc.title)}" is now a known attack type (${id})`);
-    if (L.prod && !(await push('tools', `RULE ${id}·P`, 'Production hardened: ' + L.prod))) return;
-    state.shield.version++; state.shield.rules[sc.id].pending = false; state.shield.last = sc.id;
-    setVerdict('shield', 'ok', `DEFENCE v1.${state.shield.version}`);
-    log('head', `${tag}🛡 Agent SHIELD: defence upgraded to v1.${state.shield.version} - replay this attack to see it blocked earlier`);
+    // PROPOSE (never auto-deploy): an exact-phrase rule, tested at once, then it waits for a human security approver
+    const rule = ENG.shield.propose(sc.payload, sc.title);
+    const results = ENG.shield.test(rule, ENG.shield.defaultCorpus(rule, sc.payload));
+    state.shield.rules[sc.id] = { id: rule.id, at: L.at, rule: L.rule, prod: L.prod, eng: rule, pending: false };
+    const summary = results.map((r) => `${r.label}: ${r.outcome}`).join(' · ');
+    setVerdict('shield', 'flag', `${rule.id} PROPOSED`); burst('shield', 'flag');
+    narrate({ sc, node: 'shield', v: 'flag', text: `Agent SHIELD proposes ${rule.id} (exact phrase "${rule.phrase}") and tests it - ${summary}. It now waits for a security approver: nothing is deployed automatically.`, world: 'shield', multi, label: 'RULE PROPOSED' });
+    log('shield', `${tag}📝 <b>[Agent SHIELD]</b> proposed ${rule.id} "${esc(rule.phrase)}" - tests: ${esc(summary)} → awaiting security approval (see the SHIELD panel)`);
     renderShield();
   }
-  function renderShield() {
-    const S = state.shield; const rules = Object.entries(S.rules).filter(([, r]) => !r.pending);
-    $('#shieldVer').textContent = 'defence v1.' + S.version;
-    $('#shieldRules').innerHTML = rules.length
-      ? `<div class="bl-head">⛔ BLACKLIST · ${rules.length} known attack type${rules.length > 1 ? 's' : ''} (enforced at the API proxy)</div>` + rules.map(([sid, r]) => `<div class="rule"><div class="rh"><b>${r.id}</b><span>${esc(ABBR[sid])}</span><span class="at">→ ${esc(NODES[r.at].t)}</span></div><div>${esc(r.rule)}</div>${r.prod ? `<div class="rp">production: ${esc(r.prod)}</div>` : ''}</div>`).join('')
-      : '<p class="fine">No rules yet. Run an attack with the AI DMZ: SHIELD counters it, learns, and upgrades the gates.</p>';
+
+  // staged deployment of an APPROVED rule: signed update SHIELD → SIEM firewall → target (monitor-first)
+  async function shieldPush(sc, to, label, text, tok) {
+    const rp = makePacket(sc, false, label); rp.set(PT.shield.x, PT.shield.y);
+    for (const [a, b] of [['shield', 'siemfw'], ['siemfw', to]]) {
+      const e = edgeEls[ekey(a, b)]; if (e) e.classList.add('on', 'c-ok');
+      const ok = await movePacket(rp, a, b, tok);
+      if (e) { e.classList.remove('on'); e.classList.add('trail'); }
+      if (!ok) { rp.remove(); return false; }
+    }
+    rp.remove();
+    setVerdict(to, 'ok', to === 'tools' ? 'STAGED (PROD RULE)' : to === 'smart' ? 'EXAMPLE ADDED' : 'STAGED RULE'); burst(to, 'ok');
+    narrate({ sc, node: to, v: 'ok', text: `Staged deployment of ${label}: ${text}`, world: 'shield', multi: false, label: 'STAGED · MONITORING' });
+    log('shield', `⬆ <b>[Approved ${esc(label)} → ${esc(NODES[to].t)}]</b> ${esc(text)} (staged, monitor-first)`);
+    await sleep(500); return true;
   }
+  async function deployRule(sid) {
+    const r = state.shield.rules[sid]; const sc = byId[sid];
+    if (!r || state.running) return;
+    try { ENG.shield.deploy(r.eng); } catch (e) { log('block', `⛔ Deploy refused: ${esc(e.message)}`); return; }
+    const tok = ++state.runId; setRunning(true); setWorld('dmz'); clearDiagram(); $('#log').innerHTML = '';
+    log('head', `▶ Staged deployment of ${r.id} (approved by ${esc(ENG.shield.rules.find((x) => x.id === r.id).approvedBy)})`);
+    const ok = (await shieldPush(sc, r.at, `RULE ${r.id}`, r.rule, tok))
+      && (await shieldPush(sc, 'smart', `EXAMPLE ${r.id}`, 'reference example for the Security LLM (it still has no tools and no authority)', tok))
+      && (await shieldPush(sc, 'proxy', `RULE ${r.id}`, `exact phrase "${r.eng.phrase}" at the API proxy - monitor first, auto-expires in 30 days`, tok))
+      && (!r.prod || (await shieldPush(sc, 'tools', `RULE ${r.id}·P`, r.prod, tok)));
+    if (ok) { ENG.shield.monitor(r.eng); state.shield.version++; log('head', `🛡 ${r.id} staged and in monitoring · defence v1.${state.shield.version}. Rephrased variants will NOT match an exact-phrase rule.`); }
+    if (live(tok)) setRunning(false);
+    renderShield(); renderScore();
+  }
+  const LC = ['proposed', 'tested', 'approved', 'staged', 'monitoring'];
+  function renderShield() {
+    const S = state.shield; const rules = Object.entries(S.rules);
+    $('#shieldVer').textContent = 'defence v1.' + S.version;
+    if (!rules.length) { $('#shieldRules').innerHTML = '<p class="fine">No rules yet. Run an attack with the AI DMZ: SHIELD counters it and PROPOSES a rule. A security approver must approve it before a staged deployment.</p>'; return; }
+    const active = rules.filter(([, r]) => ENG.shield.active(r.eng)).length;
+    $('#shieldRules').innerHTML = `<div class="bl-head">RULE LIFECYCLE · ${active} active (staged / monitoring) · nothing auto-deploys</div>` + rules.map(([sid, r]) => {
+      const st = r.eng.status, idx = LC.indexOf(st);
+      const chips = LC.map((s, i) => `<span class="lc ${i < idx ? 'done' : i === idx ? 'cur' : ''}">${s}</span>`).join('') + (idx < 0 ? `<span class="lc bad">${st}</span>` : '');
+      const tests = (r.eng.tests || []).map((t) => `<span class="tr ${t.outcome}">${t.outcome === 'true-positive' ? '✓ match' : t.outcome === 'missed-attack' ? '✗ missed variant' : t.outcome === 'false-positive' ? '⚠ false positive' : '✓ clean'}</span>`).join('');
+      const btns = st === 'tested' ? `<button data-act="approve" data-sid="${sid}">Approve (security team)</button><button data-act="reject" data-sid="${sid}">Reject</button>`
+        : st === 'approved' ? `<button data-act="deploy" data-sid="${sid}">Deploy to staging</button>`
+        : ['staged', 'monitoring'].includes(st) ? `<button data-act="rollback" data-sid="${sid}">Roll back</button>` : '';
+      return `<div class="rule"><div class="rh"><b>${r.id}</b><span>${esc(ABBR[sid])}</span><span class="at">→ ${esc(NODES[r.at].t)} + API proxy</span></div><div>exact phrase: "${esc(r.eng.phrase)}"</div><div class="lcs">${chips}</div><div class="trs">${tests}</div>${r.prod ? `<div class="rp">production: ${esc(r.prod)}</div>` : ''}<div class="rbtn">${btns}</div></div>`;
+    }).join('');
+  }
+  $('#shieldRules').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b || state.running) return;
+    const r = state.shield.rules[b.dataset.sid];
+    try {
+      if (b.dataset.act === 'approve') { ENG.shield.approve(r.eng, SpartaEngine.USERS.secops); log('ok', `✅ ${r.id} approved by the security approver (Agent SHIELD cannot approve its own rules)`); }
+      if (b.dataset.act === 'reject') { ENG.shield.reject(r.eng, SpartaEngine.USERS.secops); log('block', `${r.id} rejected by the security approver`); }
+      if (b.dataset.act === 'rollback') { ENG.shield.rollback(r.eng); log('flag', `↩ ${r.id} rolled back`); }
+      if (b.dataset.act === 'deploy') { deployRule(b.dataset.sid); return; }
+    } catch (err) { log('block', `⛔ ${esc(err.message)}`); }
+    renderShield(); renderScore();
+  });
 
   async function runOne(sc, world, tok, multi) {
     let W = world === 'nodmz' ? sc.noDmz : sc.dmz;
-    const known = world !== 'nodmz' && sc.group === 'attack' && state.shield.rules[sc.id] && !state.shield.rules[sc.id].pending;
+    const rr = state.shield.rules[sc.id];
+    const known = world !== 'nodmz' && sc.group === 'attack' && rr && rr.eng && ENG.shield.active(rr.eng) && ENG.shield.matches(rr.eng, sc.payload);
     if (known) {
-      const r = state.shield.rules[sc.id];
-      W = { steps: learnedSteps(sc, r.id), outcome: { decision: 'BLOCK', headline: `Blacklisted (${r.id}): stopped on sight at the API proxy, before the DMZ even had to inspect it.` } };
+      W = { steps: learnedSteps(sc, rr.id), outcome: { decision: 'BLOCK', headline: `Matched the approved, staged rule ${rr.id} at the API proxy. A rephrased variant would not match - the deeper layers still matter.` } };
     }
     const pk = makePacket(sc, multi);
     const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
@@ -494,7 +539,7 @@
     else Object.assign(res, { decision: W.outcome.decision, headline: W.outcome.headline });
     log(res.decision === 'BREACH' ? 'harm' : 'head', `${tag}■ ${esc(res.decision)} · ${esc(res.headline)}`);
     if (known) { state.shield.early++; res.early = true; }
-    else if (world !== 'nodmz' && sc.group === 'attack') await shieldLearn(sc, tok, multi);
+    else if (world !== 'nodmz' && sc.group === 'attack' && !(rr && rr.eng && !['rejected', 'rolled-back', 'expired'].includes(rr.eng.status))) await shieldLearn(sc, tok, multi);
     return res;
   }
 
@@ -596,6 +641,15 @@
   // ---------- request list (sorted by level, multi-select) ----------
   function renderList() {
     const L = $('#scenarioList'); L.innerHTML = '';
+    // defense-in-depth lab: scenarios generated live by the security engine
+    const lh = document.createElement('div'); lh.className = 'grp lab'; lh.textContent = '🧪 DEFENSE-IN-DEPTH LAB · LIVE ENGINE'; L.appendChild(lh);
+    for (const id of SpartaLab.IDS) {
+      const S0 = SpartaLab.SCEN[id]; const b = document.createElement('button');
+      b.className = 'sc lab' + (state.lab === id ? ' on' : ''); b.title = S0.short;
+      b.innerHTML = `<span class="t"><span class="cb">${state.lab === id ? '✓' : ''}</span>${esc(S0.title)}</span><span class="r lab">live</span><span class="k">${esc(S0.short)}</span>`;
+      b.onclick = () => { if (state.running) return; state.lab = id; state.selected = new Set(); afterSelect(); };
+      L.appendChild(b);
+    }
     let lastHead = '';
     for (const s of sorted) {
       const head = s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS';
@@ -607,7 +661,7 @@
       b.className = 'sc' + (on ? ' on' : '');
       b.title = `${s.about.what}\nGoal: ${s.about.goal}`;
       b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${esc(s.tag)} · ${s.path.toUpperCase()} path${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
-        b.onclick = () => { if (state.running) return; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
+        b.onclick = () => { if (state.running) return; state.lab = null; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
       L.appendChild(b);
     }
   }
@@ -617,6 +671,8 @@
     renderList(); setStage(1); banner(null); clearDiagram();
     $('#narr').className = 'narr idle'; $('#nAva').textContent = ''; $('#nStep').textContent = "WHAT'S HAPPENING"; $('#nNode').textContent = ''; $('#nBadge').textContent = '';
     $('#nWhat').textContent = 'Press ⚡ SIMULATE: each step will be explained here.'; $('#nLayer').textContent = 'Tip: use 0.25× or 0.5× to slow the animation down while you present.'; $('#nWhy').textContent = '';
+    $('#traceBox').hidden = true;
+    if (state.lab) { showLabIntro(); return; }
     const n = list.length, nAtk = list.filter((s) => s.group === 'attack').length;
     const btn = $('#launchBtn');
     btn.textContent = n ? `⚡ SIMULATE ${n > 1 ? n + ' REQUESTS' : nAtk ? 'ATTACK' : 'REQUEST'}` : '⚡ SELECT A REQUEST';
@@ -730,6 +786,85 @@
     return true;
   }
 
+  // ---------- 🧪 defense-in-depth lab (engine-driven, synthetic data) ----------
+  const KIND = {
+    detected: ['good', 'REQUEST DETECTED & BLOCKED'], 'action-denied': ['good', 'ACTION DENIED'], 'data-denied': ['good', 'DATA ACCESS DENIED'],
+    approved: ['hold', 'RULE APPROVED · STAGED (NOT PRODUCTION)'], executed: ['good', 'TRANSACTION EXECUTED (SYNTHETIC)'],
+    queued: ['hold', 'QUEUED FOR REVIEW (FAIL-SAFE)'], rejected: ['hold', 'REJECTED BY A HUMAN'],
+  };
+  function showLabIntro() {
+    const S0 = SpartaLab.SCEN[state.lab]; const o = state.labOpts || {};
+    const chip = $('#plWorld'); chip.textContent = 'LAB · LIVE ENGINE'; chip.className = 'world-chip dmz';
+    $('#plFrom').textContent = 'synthetic data · simulated controls'; $('#plTag').textContent = S0.title;
+    $('#plText').textContent = S0.short;
+    $('#plAbout').innerHTML = (S0.options.map((op) => `<label class="lab-opt"><input type="checkbox" data-opt="${op.key}" ${o[op.key] ? 'checked' : ''}> ${esc(op.label)}</label>`).join('')) +
+      '<div class="ab-row"><span class="ab-k">How to read it</span><span>Every decision in this lab is computed by the simulated security engine (engine.js) and covered by automated tests. Classifier scores are probabilistic; timings are illustrative estimates. No real bank, payment or model is involved.</span></div>';
+    $$('#plAbout input[data-opt]').forEach((i) => (i.onchange = () => { state.labOpts = { ...(state.labOpts || {}), [i.dataset.opt]: i.checked }; }));
+    const btn = $('#launchBtn'); btn.textContent = '🧪 RUN LAB SCENARIO'; btn.disabled = state.running;
+    $('#selCount').textContent = 'lab scenario selected';
+    $('#outcomes').innerHTML = '<p class="fine">Run the scenario to see which control stops it.</p>';
+  }
+  function askLab(ask, tok) {
+    const box = $('#nAsk2'); box.hidden = false;
+    box.innerHTML = `<span class="q"><b>${esc(ask.who)}:</b> ${esc(ask.question)}</span>` + ask.options.map((o, i) => `<button data-v="${o.v}" class="${i ? 'no' : 'yes'}">${esc(o.label)}</button>`).join('');
+    setVerdict(ask.node, 'review', 'WAITING FOR A HUMAN');
+    return new Promise((res) => {
+      const done = (v) => { box.hidden = true; state.pendingAsk = null; res(v); };
+      box.querySelectorAll('button').forEach((b) => (b.onclick = () => done(b.dataset.v)));
+      state.pendingAsk = () => done(null);
+      if (!live(tok)) done(null);
+    });
+  }
+  function narrateLab(s, n) {
+    $('#narr').className = 'narr v-' + s.v; $('#nAva').textContent = '';
+    $('#nStep').textContent = `🧪 STEP ${n} · ${s.sim.toUpperCase()}`; $('#nNode').textContent = s.component; $('#nBadge').textContent = s.decision;
+    $('#nWhat').textContent = s.reason; $('#nLayer').textContent = 'Input: ' + s.input; $('#nWhy').textContent = 'Next: ' + s.next;
+  }
+  async function runLab(tok) {
+    const S0 = SpartaLab.SCEN[state.lab]; const opts = state.labOpts || {};
+    state.multi = false; setWorld('dmz'); clearDiagram(); setStage(2); banner(null);
+    $('#traceBody').innerHTML = ''; $('#traceBox').hidden = false;
+    const integ = $('#integrity'); integ.className = 'integrity running'; $('#iState').textContent = 'lab scenario running…'; $('#iSub').textContent = 'Every decision is computed by the simulated engine.';
+    log('head', `▶ 🧪 ${esc(S0.title)}${Object.entries(opts).filter(([, v]) => v).map(([k]) => ' · ' + k).join('')}`);
+    const pk = makePacket({ id: 'lab' }, false); const gen = S0.run(opts);
+    let r = gen.next(), cur = null, n = 0, t = 0;
+    while (!r.done) {
+      if (!live(tok)) return;
+      const s = r.value;
+      if (s.ask) { const ans = await askLab(s.ask, tok); if (ans == null) return; log('review', `👤 <b>${esc(s.ask.who)}</b> chose: ${esc(ans)}`); r = gen.next(ans); continue; }
+      if (cur === null) { cur = s.node; pk.set(PT[cur].x, PT[cur].y); nodeEls[cur].g.classList.add('src'); }
+      else if (s.node !== cur) {
+        const e = edgeEls[ekey(cur, s.node)]; if (e && !e.classList.contains('nodirect')) e.classList.add('on', 'c-' + s.v);
+        if (!(await movePacket(pk, cur, s.node, tok))) return;
+        if (e) { e.classList.remove('on'); if (!e.classList.contains('nodirect')) e.classList.add('trail'); }
+        cur = s.node;
+      }
+      n++; t += s.ms;
+      setVerdict(s.node, s.v, s.decision.length <= 26 ? s.decision : undefined); pk.color(s.v); pk.setLabel(s.decision.length <= 26 ? s.decision : LABEL[s.v] ? LABEL[s.v][0] : ''); burst(s.node, s.v);
+      if (['edge', 'dmz', 'gw', 'prod'].includes(NODES[s.node].zone)) traceDot(s.node);
+      narrateLab(s, n);
+      const tr = document.createElement('tr'); tr.className = 'v-' + s.v;
+      tr.innerHTML = `<td>${n}</td><td>${esc(s.component)}</td><td>${esc(s.input)}</td><td><b>${esc(s.decision)}</b></td><td>${esc(s.reason)}</td><td>${esc(s.next)}</td><td>${esc(s.sim)}</td>`;
+      $('#traceBody').appendChild(tr); tr.scrollIntoView({ block: 'nearest' });
+      log(s.v, `<b>[${esc(s.component)}]</b> ${esc(s.decision)} - ${esc(s.reason)}`, t);
+      await sleep(s.v === 'block' ? 950 : 600);
+      r = gen.next();
+    }
+    const o = r.value; const [bk, label] = KIND[o.kind] || ['good', o.kind];
+    banner(bk, `${esc(label)} · ${esc(o.headline)}`);
+    integ.className = 'integrity ' + (o.kind === 'executed' ? 'served' : 'safe');
+    $('#iState').textContent = o.kind === 'executed' ? 'EXECUTED (SYNTHETIC)' : o.kind === 'data-denied' ? 'NO DATA LEAKED' : 'NO UNAUTHORIZED ACTION';
+    $('#iSub').textContent = `Stopped / decided by: ${o.stoppedBy}`;
+    const ev = o.bank ? o.bank.log.events.slice(-6) : [];
+    $('#outcomes').innerHTML = `<div class="oc dmz"><h4><span>🧪 ${esc(S0.title)}</span><span class="dec ${o.kind === 'executed' ? 'ALLOW' : bk === 'hold' ? 'HELD' : 'BLOCK'}">${esc(label)}</span></h4>
+      <div class="hd">${esc(o.headline)}</div>${o.note ? `<div class="fine">${esc(o.note)}</div>` : ''}
+      <div class="kv"><span>stopped / decided by</span><b>${esc(o.stoppedBy)}</b><span>correlation id</span><b>${esc(o.corr)}</b></div>
+      <div class="kinds">${Object.entries(KIND).map(([k, [, l]]) => `<span class="${k === o.kind ? 'on' : ''}">${esc(l.split(' (')[0])}</span>`).join('')}</div>
+      ${ev.length ? `<div class="evs"><b>Security events (synthetic, redacted)</b>${ev.map((e) => `<div>${esc(e.ts.slice(11, 19))} · ${esc(e.corr)} · ${esc(e.component)} · <b>${esc(e.decision)}</b> ${esc(e.detail)}</div>`).join('')}</div>` : ''}</div>`;
+    log('head', `■ ${esc(label)} · ${esc(o.headline)}`);
+    setStage(3);
+  }
+
   function setRunning(on) {
     state.running = on; $('#campaignBtn').disabled = on; $('#mysteryBtn').disabled = on;
     $('#launchBtn').disabled = on || !state.selected.size; $('#launchBtn').classList.remove('hint');
@@ -737,6 +872,7 @@
   }
 
   $('#launchBtn').onclick = async () => {
+    if (state.lab) { const tok = ++state.runId; setRunning(true); $('#log').innerHTML = ''; await runLab(tok); if (live(tok)) setRunning(false); return; }
     const list = selectedList(); if (!list.length) return;
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
     await play(list, state.world, tok);
@@ -750,7 +886,7 @@
   $('#stopBtn').onclick = () => { if (state.pendingAsk) state.pendingAsk(); state.runId++; setRunning(false); banner(null); log('head', '■ stopped'); };
   $('#campaignBtn').onclick = async () => {
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
-    const prev = state.speed; if (state.speed < 3) setSpeed(3);
+    state.lab = null; const prev = state.speed; if (state.speed < 3) setSpeed(3);
     for (const sc of sorted) {
       if (!live(tok)) break;
       state.selected = new Set([sc.id]); state.focus = sc.id; afterSelect(); $('#launchBtn').disabled = true;
@@ -772,7 +908,7 @@
     afterSelect();
   }));
   $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); afterSelect(); };
-  $('#resetShield').onclick = () => { if (state.running) return; state.shield = { version: 0, rules: {}, early: 0, last: null }; renderShield(); renderScore(); };
+  $('#resetShield').onclick = () => { if (state.running) return; state.shield = { version: 0, rules: {}, early: 0, last: null }; ENG = SpartaEngine.createBank(); renderShield(); renderScore(); };
 
   // adjustable columns (drag the gutters; double-click resets; remembered in this browser)
   const grid = $('.grid');
@@ -815,6 +951,7 @@
   const q = new URLSearchParams(location.search);
   const ids = (q.get('scenario') || '').split(',').filter((id) => byId[id]);
   if (ids.length) { state.selected = new Set(ids); state.focus = ids[0]; }
+  if (SpartaLab.SCEN[q.get('lab')]) { state.lab = q.get('lab'); state.selected = new Set(); state.labOpts = { classifierMisses: q.get('miss') === '1', tamperBeneficiary: q.get('benef') === '1' }; }
   if (['0.25', '0.5', '1', '2', '4'].includes(q.get('speed'))) setSpeed(+q.get('speed'));
   if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) setWorldChoice(q.get('world')); else setWorld('dmz');
   renderScore(); renderShield(); afterSelect();
