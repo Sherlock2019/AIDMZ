@@ -1,7 +1,7 @@
 // Integrity checks for the scripted scenarios: run with `./start.sh test` (node --test).
 const test = require('node:test');
 const assert = require('node:assert');
-const { NODES, EDGES, SCENARIOS } = require('../public/scenarios.js');
+const { NODES, EDGES, SCENARIOS, SHIELD, learnedSteps } = require('../public/scenarios.js');
 
 const edges = new Set(EDGES.map(([a, b]) => [a, b].sort().join('~')));
 const VERDICTS = new Set(['go', 'pass', 'flag', 'block', 'harm', 'ok', 'review']);
@@ -24,6 +24,19 @@ for (const sc of SCENARIOS) {
       }
     });
   }
+  test(`${sc.id}: identity layer comes first in both worlds`, () => {
+    for (const w of ['noDmz', 'dmz']) assert.deepStrictEqual(sc[w].steps.slice(0, 2).map(([n]) => n), ['waf', 'iam']);
+  });
+  if (sc.group === 'attack') test(`${sc.id}: Agent SHIELD learns and the replay is blocked earlier`, () => {
+    assert.ok(SHIELD[sc.id], 'every attack needs a SHIELD entry');
+    assert.ok(NODES[SHIELD[sc.id].at] && EDGES.some(([a, b]) => [a, b].sort().join('~') === ['shield', SHIELD[sc.id].at].sort().join('~')), 'SHIELD must reach the gate it upgrades');
+    const ls = learnedSteps(sc, 'R-001');
+    let cur = sc.source;
+    for (const [node] of ls) { if (node !== cur) assert.ok(edges.has([cur, node].sort().join('~')), `no edge ${cur} → ${node}`); cur = node; }
+    assert.ok(!ls.some(([n]) => prod(n)), 'replay must never reach production');
+    const ms = (st) => st.reduce((n, s) => n + s[3], 0);
+    assert.ok(ms(ls) < ms(sc.dmz.steps) || ls.length <= sc.dmz.steps.length, 'learned path must be shorter or faster');
+  });
   test(`${sc.id}: world rules hold`, () => {
     const no = sc.noDmz.steps, dm = sc.dmz.steps;
     assert.ok(!no.some(([n]) => ['g1', 'g2', 'router', 'promo'].includes(n)), 'no-DMZ run must not use DMZ gates');

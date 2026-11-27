@@ -27,7 +27,11 @@ A single-page, zero-dependency web app (HTML, CSS, vanilla JS and SVG) served by
 **It is not:** a security product, a real classifier, or a benchmark.
 
 Main parts:
-- **Network map**: Internet (red team, users, documents/email) → WAF/API gateway → **Zone A: AI Bastion DMZ** (Gate 1 content scan, Gate 2 AI classifiers, risk router, fast checks, security LLM, shadow agent with mock MCP tools and synthetic data, Gate 4 evaluation, Gate 5 policy engine) → **secure promotion gateway** → **Zone B: production bank AI** (agent, human approval, RAG, MCP gateway, core banking, customer DB), plus **Security operations** (quarantine and SOC).
+- **Network map** (cloud-architecture style, AWS/Azure-like service tiles and account/VPC groups; visual convention only): Internet (red team, users, documents/email) → **edge security** (WAF/API gateway, then **Auth & roles**: login, RBAC, MFA) → **AI Bastion DMZ** (Gate 1 content scan, Gate 2 AI classifiers, risk router, fast checks, security LLM, shadow agent with mock MCP tools and synthetic data, Gate 4 evaluation, Gate 5 policy engine) → **secure promotion gateway** → **production AI** (bank AI agent, human approval, RAG, **tool restriction layer**) → **Temenos core banking** backend (Transact payments/loans and customer data; a label only, with no real Temenos integration). **Security ops**: quarantine, **Agent SHIELD** and the SOC.
+- **Identity is not intent:** most attacks *pass* Auth & roles (stolen tokens, real insiders) and the tool restriction layer (it checks permissions, not intent). That is why they succeed without the DMZ.
+- **Agent SHIELD (mockup defender agent):** after the DMZ catches an attack, SHIELD fingerprints it and **counters it with defensive actions only** (revoke tokens, lock accounts, decoy replies to the attacker, takedown reports, bot suspension; no hack-back). It then **learns a rule** that it pushes to a DMZ gate (WAF, Gate 1, Gate 2 or the router) and **hardens production** with a tool-restriction rule. Replay the same attack and it is blocked earlier and faster (for example, the PDF trap goes from +1.92 s of deep inspection to +20 ms at Gate 1). The panel shows the defence version and the learned rules.
+- **Several attacks at once:** tick any number of requests (sorted by level: critical → high → medium → low; shortcuts for all critical, all attacks, everything). They fly through the network together, each with its own labelled token.
+- **Light and dark themes** (☀/☾ button, remembered in the browser).
 - **13 requests**: 3 legit (fast, smart and deep paths) and 10 red-team attacks: direct prompt injection, jailbreak, hidden instructions in a PDF, RAG poisoning, supplier bank-detail fraud, bulk data exfiltration, excessive agency, malicious file, denial of wallet, and insider unsafe reasoning (tagged with OWASP LLM Top-10 IDs where they apply).
 - **Two worlds**: *Without AI DMZ* (zone A is greyed out and requests go straight to production) and *With AI DMZ*.
 
@@ -56,7 +60,9 @@ tests/              node --test integrity checks on the scenario book
 
 **Where things are defined:** to add a request, add an object to `SCENARIOS` in `public/scenarios.js`. Each step is `[nodeId, verdict, log text, simulated ms]`. The tests enforce that every hop follows a drawn edge, that attacks do damage without the DMZ, that they never reach production with it and are escalated to the SOC, and that legit requests reach production through the promotion gateway.
 
-**Deep links:** `?scenario=<id>&world=nodmz|dmz|both&autoplay=1` (ids: balance, contract, loan, injection, jailbreak, indirect, ragpoison, vendorbank, exfil, agency, malware, wallet, insider).
+**Agent SHIELD data:** `SHIELD` and `learnedSteps()` in `public/scenarios.js` (per attack: the gate to upgrade, the learned rule, the production hardening and the counter-measures). SHIELD memory lives in the browser tab and is reset by the "Reset SHIELD memory" button.
+
+**Deep links:** `?scenario=<id>[,<id>…]&world=nodmz|dmz|both&speed=0.5|1|2|4&theme=light|dark&autoplay=1` (ids: balance, contract, loan, injection, jailbreak, indirect, ragpoison, vendorbank, exfil, agency, malware, wallet, insider).
 
 **Limitations:** the outcomes are scripted, not computed; there is no real model, classifier, OPA or sandbox; and the latency figures are the concept paper's engineering targets.
 
@@ -71,7 +77,7 @@ tests/              node --test integrity checks on the scenario book
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # → http://127.0.0.1:8960
-./start.sh test       # 40 integrity tests
+./start.sh test       # 63 integrity tests
 ./start.sh stop | status | restart
 ```
 
@@ -79,7 +85,9 @@ cd ~/AIMSPARTA
 1. *Hidden instructions in a PDF* → "Both": watch the shadow agent obey the hidden note in the sandbox while production stays untouched.
 2. *Change supplier bank details*: the classifiers pass it; only the simulation catches it.
 3. *Balance enquiry*: good requests still flow (fast path).
-4. **Run the full red-team campaign.**
+4. Press **All critical** → **⚡ SIMULATE** to watch several attacks hit at once.
+5. Run any attack *with AI DMZ* twice: the first time Agent SHIELD counters and learns; the second time the attack is blocked earlier.
+6. **☠ Full campaign.**
 
 **The ask for investors:** *[placeholder: amount, use of funds and milestones to be defined by the founder]*.
 

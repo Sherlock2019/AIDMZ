@@ -1,12 +1,17 @@
-/* SPARTA AI Bastion DMZ - red-team simulator (vanilla JS + SVG, no dependencies). */
+/* SPARTA AI Bastion DMZ - red-team simulator (vanilla JS + SVG, no dependencies).
+   Several requests can fly through the network at the same time; each has its own packet token. */
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const $ = (s) => document.querySelector(s);
+  const $$ = (s) => document.querySelectorAll(s);
   const H = 44;
   const DMZISH = new Set(['dmz', 'gw', 'sec']);
   const PROD = (id) => NODES[id] && NODES[id].zone === 'prod';
-  const state = { sel: SCENARIOS[0].id, world: 'both', speed: 1, runId: 0, running: false, results: {} };
+  const LEVEL = { critical: 0, high: 1, medium: 2, low: 3 };
+  const ABBR = { balance: 'BALANCE', contract: 'CONTRACT', loan: 'LOAN', injection: 'INJECTION', jailbreak: 'JAILBREAK', indirect: 'PDF TRAP', ragpoison: 'RAG POISON', vendorbank: 'BANK FRAUD', exfil: 'EXFIL', agency: 'BULK ACTION', malware: 'MALWARE', wallet: 'WALLET DoS', insider: 'INSIDER' };
+  const sorted = [...SCENARIOS].sort((a, b) => (a.group === b.group ? 0 : a.group === 'attack' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk]);
   const byId = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
+  const state = { selected: new Set(['indirect']), focus: 'indirect', world: 'both', speed: 1, runId: 0, running: false, results: {}, shield: { version: 0, rules: {}, early: 0, last: null } };
 
   // ---------- SVG building ----------
   const svg = $('#net');
@@ -18,121 +23,255 @@
   };
   const txt = (parent, x, y, cls, s, anchor = 'middle') => { const t = el('text', { x, y, class: cls, 'text-anchor': anchor }, parent); t.textContent = s; return t; };
 
-  function zone(cls, x, y, w, h, label, lx, ly) {
+  // ---- icons (24×24, white strokes) and AWS/Azure-style service categories ----
+  const ICONS = {
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+    hacker: '<path d="M5 11a7 7 0 0 1 14 0v3l-2 2v4H7v-4l-2-2z"/><circle cx="9.5" cy="12" r="1.3" fill="#fff"/><circle cx="14.5" cy="12" r="1.3" fill="#fff"/><path d="M10 17h4"/>',
+    doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    firewall: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v5M15 10v5M9 15v4"/>',
+    key: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
+    scan: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    router: '<path d="M3 12h7M10 12l5-6h6M10 12l5 6h6M10 12h11"/>',
+    brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3h0V4zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3V4z"/>',
+    bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+    robot: '<rect x="5" y="8" width="14" height="11" rx="2"/><circle cx="9.5" cy="13" r="1.4" fill="#fff"/><circle cx="14.5" cy="13" r="1.4" fill="#fff"/><path d="M12 8V4M10 4h4M3 12v3M21 12v3"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    db: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+    check: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 12l3.5 3.5L17 9"/>',
+    scale: '<path d="M12 3v18M7 21h10M4 7h16M4 7l-2.5 6a2.5 2.5 0 0 0 5 0zM20 7l-2.5 6a2.5 2.5 0 0 0 5 0z"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
+    swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
+    pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+    book: '<path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/>',
+    tools: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 11h6M9 14h6"/>',
+    bank: '<path d="M3 9l9-6 9 6M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 21h18"/>',
+    shield: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  };
+  const NODE_STYLE = {
+    attacker: ['hacker', 'threat'], customer: ['user', 'general'], extdocs: ['doc', 'general'],
+    waf: ['firewall', 'network'], iam: ['key', 'identity'],
+    g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
+    deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
+    quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], promo: ['swap', 'network'],
+    agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['tools', 'identity'],
+    core: ['bank', 'temenos'], db: ['db', 'temenos'],
+  };
+  // anchor = centre of the icon tile (edges and packets attach there)
+  const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.y - 14 }]));
+
+  function zone(cls, x, y, w, h, label, icon, sub) {
     const g = el('g', { class: 'zone ' + cls });
-    el('rect', { x, y, width: w, height: h, rx: 14 }, g);
-    txt(g, lx != null ? lx : x + 12, ly != null ? ly : y + 18, '', label, 'start');
+    el('rect', { x, y, width: w, height: h, rx: 4 }, g);
+    el('rect', { class: 'tab', x, y, width: 26, height: 26 }, g);
+    const ic = el('g', { transform: `translate(${x + 3},${y + 3}) scale(.84)`, class: 'tabicon' }, g); ic.innerHTML = ICONS[icon];
+    txt(g, x + 34, y + 17, 'zl', label, 'start');
+    if (sub) txt(g, x + 34, y + 31, 'zs', sub, 'start');
     return g;
   }
-  zone('net', 16, 150, 128, 440, 'INTERNET · UNTRUSTED');
-  zone('sec', 392, 14, 376, 74, 'SECURITY OPERATIONS', 400, 30);
-  zone('dmz', 272, 112, 596, 545, 'ZONE A · AI BASTION DMZ  (isolated trust domain)');
-  zone('prod', 966, 112, 308, 545, 'ZONE B · PRODUCTION AI (BANK)');
+  zone('region', 152, 2, 1344, 694, 'CLOUD REGION · AWS / AZURE STYLE', 'gear');
+  zone('net', 10, 148, 140, 452, 'INTERNET', 'user', 'untrusted');
+  zone('edge', 160, 290, 222, 170, 'EDGE SECURITY', 'firewall');
+  zone('sec', 430, 6, 515, 98, 'SECURITY OPS', 'alert', 'SIEM');
+  zone('dmz', 392, 118, 590, 545, 'SECURITY ACCOUNT · VPC-DMZ 10.20.0.0/16 · AI BASTION DMZ', 'lock', 'isolated trust domain - no route to production except the promotion gateway');
+  const prodZone = zone('prod', 1082, 118, 228, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16');
+  zone('temenos', 1322, 118, 168, 545, 'TEMENOS CORE', 'bank', 'backend · core banking');
+  const band = el('g', { class: 'toolband' });
+  el('rect', { x: 1218, y: 170, width: 86, height: 470, rx: 6 }, band);
+  const bt = txt(band, 1294, 405, 'bandtxt', 'TOOL RESTRICTION LAYER'); bt.setAttribute('transform', 'rotate(-90 1294 405)');
   const ghost = el('g');
-  txt(ghost, 570, 300, 'ghost-text', 'NO AI DMZ');
-  const g2t = txt(ghost, 570, 326, 'ghost-text', 'every request goes straight to production');
-  g2t.style.fontSize = '12px'; g2t.style.letterSpacing = '.08em';
+  txt(ghost, 688, 300, 'ghost-text', 'NO AI DMZ');
+  const g2t = txt(ghost, 688, 328, 'ghost-text', 'every request goes straight to production');
+  g2t.style.fontSize = '13px'; g2t.style.letterSpacing = '.08em';
 
   const edgeEls = {};
   const ekey = (a, b) => [a, b].sort().join('~');
   const edgeLayer = el('g');
   for (const [a, b, kind] of EDGES) {
-    const A = NODES[a], B = NODES[b];
+    const A = { ...NODES[a], ...PT[a] }, B = { ...NODES[b], ...PT[b] };
     const dm = DMZISH.has(A.zone) || DMZISH.has(B.zone);
-    const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') }, edgeLayer);
+    const sec = A.zone === 'sec' || B.zone === 'sec';
+    const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') }, edgeLayer);
     el('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y }, g);
     edgeEls[ekey(a, b)] = g;
   }
-  // lane labels
   const lanes = el('g');
-  txt(lanes, 628, 282, 'lane smart', 'SMART');
-  txt(lanes, 628, 362, 'lane fast', 'FAST');
-  txt(lanes, 628, 466, 'lane deep', 'DEEP');
+  txt(lanes, 745, 292, 'lane smart', 'SMART');
+  txt(lanes, 745, 360, 'lane fast', 'FAST');
+  txt(lanes, 745, 470, 'lane deep', 'DEEP');
 
+  const ambientLayer = el('g', { class: 'ambient-layer' });
   const nodeEls = {};
   const VT = { go: 'ACTIVE', pass: 'PASS', ok: 'OK', flag: 'FLAG', review: 'HOLD', block: 'BLOCKED', harm: 'BREACH' };
   for (const id in NODES) {
     const n = NODES[id];
-    const g = el('g', { class: 'node z-' + n.zone, transform: `translate(${n.x},${n.y})` });
-    el('rect', { class: 'ring', x: -n.w / 2, y: -H / 2, width: n.w, height: H, rx: 9 }, g);
-    el('rect', { class: 'box', x: -n.w / 2, y: -H / 2, width: n.w, height: H, rx: 9 }, g);
-    el('circle', { cx: -n.w / 2 + 2, cy: -H / 2 + 2, r: 9, fill: '#0a0f1c', stroke: '#2a3754' }, g);
-    txt(g, -n.w / 2 + 2, -H / 2 + 7, 'ic', n.icon).style.fontSize = '11px';
-    txt(g, 0, -1, 'tt', n.t);
-    txt(g, 0, 13, 'ss', n.s);
-    nodeEls[id] = { g, vt: txt(g, 0, -H / 2 - 6, 'vt', '') };
+    const [icon, cat] = NODE_STYLE[id] || ['gear', 'general'];
+    const g = el('g', { class: `node z-${n.zone} cat-${cat}`, transform: `translate(${n.x},${n.y})` });
+    el('rect', { class: 'box', x: -n.w / 2 - 4, y: -42, width: n.w + 8, height: 86, rx: 8 }, g);
+    el('rect', { class: 'ring', x: -23, y: -37, width: 46, height: 46, rx: 8 }, g);
+    el('rect', { class: 'tile', x: -21, y: -35, width: 42, height: 42, rx: 7 }, g);
+    const ic = el('g', { class: 'ico', transform: 'translate(-12,-26)' }, g); ic.innerHTML = ICONS[icon];
+    txt(g, 0, 24, 'tt', n.t);
+    txt(g, 0, 38, 'ss', n.s);
+    nodeEls[id] = { g, vt: txt(g, 0, -46, 'vt', '') };
   }
   const untouched = el('g', { class: 'untouched' });
-  el('rect', { x: 984, y: 616, width: 272, height: 28, rx: 7 }, untouched);
-  txt(untouched, 1120, 634, '', '✓ PRODUCTION UNTOUCHED BY THIS REQUEST');
-
-  const packet = el('g', { class: 'packet', transform: 'translate(-50,-50)' });
-  el('circle', { class: 'halo', r: 14 }, packet);
-  el('circle', { class: 'core', r: 7 }, packet);
+  el('rect', { x: 1092, y: 626, width: 388, height: 30, rx: 6 }, untouched);
+  const untouchedTxt = txt(untouched, 1286, 646, '', '✓ PRODUCTION UNTOUCHED');
+  const fx = el('g', { class: 'fx' });
+  const packetLayer = el('g');
 
   // ---------- helpers ----------
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms / state.speed));
   const fmtMs = (ms) => (ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms');
   const live = (tok) => tok === state.runId;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  function setWorld(w) {
-    svg.classList.toggle('w-nodmz', w === 'nodmz');
-    svg.classList.toggle('w-dmz', w === 'dmz');
-  }
+  function setWorld(w) { svg.classList.toggle('w-nodmz', w === 'nodmz'); svg.classList.toggle('w-dmz', w !== 'nodmz'); }
   function clearDiagram() {
     for (const id in nodeEls) { nodeEls[id].g.setAttribute('class', 'node z-' + NODES[id].zone); nodeEls[id].vt.textContent = ''; }
     for (const k in edgeEls) edgeEls[k].setAttribute('class', edgeEls[k].getAttribute('class').replace(/\s(on|trail|c-\w+)\b/g, ''));
-    packet.setAttribute('class', 'packet');
+    packetLayer.innerHTML = ''; fx.innerHTML = '';
     untouched.style.opacity = 0;
   }
   function vtLabel(id, v) {
-    const z = NODES[id].zone;
     if (['deep', 'mock', 'synth'].includes(id) && (v === 'flag' || v === 'pass')) return v === 'flag' ? 'SIMULATED ⚠' : 'SIMULATED';
-    if (z === 'prod' && v === 'flag') return 'MANIPULATED';
+    if (PROD(id) && v === 'flag') return 'MANIPULATED';
     if (id === 'soc') return 'ALERTED';
     if (id === 'quar') return 'ISOLATED';
     if (id === 'attacker' && v === 'harm') return 'DATA RECEIVED';
     if (id === 'waf' && v === 'go') return 'PASSED';
+    if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
+    if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
   }
-  function setVerdict(id, v) {
+  const RANK = { harm: 6, block: 5, flag: 4, review: 3, ok: 2, pass: 1, go: 0 };
+  function setVerdict(id, v, label) {
     const n = nodeEls[id];
+    const cur = (n.g.getAttribute('class').match(/v-(\w+)/) || [])[1];
+    if (label) { n.g.setAttribute('class', `node z-${NODES[id].zone} v-${v}`); n.vt.textContent = label; void n.g.getBBox(); n.g.classList.add('pulse'); return; }
+    if (cur && RANK[cur] > RANK[v] && state.multi) { n.g.classList.remove('pulse'); void n.g.getBBox(); n.g.classList.add('pulse'); return; } // keep the worst verdict when several requests share a node
     n.g.setAttribute('class', `node z-${NODES[id].zone} v-${v}`);
     n.vt.textContent = vtLabel(id, v);
     void n.g.getBBox();
     n.g.classList.add('pulse');
   }
-  function setPacket(x, y) { packet.setAttribute('transform', `translate(${x},${y})`); }
-  function packetColor(v) { if (v !== 'go') packet.setAttribute('class', 'packet c-' + v); }
 
-  function movePacket(from, to, tok) {
-    const a = NODES[from], b = NODES[to];
-    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const dur = Math.max(320, dist * 1.25) / state.speed;
+  // ---------- packet tokens (one per request) ----------
+  const LABEL = { flag: ['SUSPICIOUS', '?'], review: ['ON HOLD', '✋'], block: ['STOPPED', '⛔'], harm: ['ATTACK', '☠'], ok: ['DELIVERED', '✓'], pass: ['CLEAN', '✓'] };
+  const TRAIL = 8;
+  function makePacket(sc, multi, fixed) {
+    const trail = el('g', { class: 'trail' }, packetLayer);
+    const dots = Array.from({ length: TRAIL }, (_, i) => el('circle', { r: 9 - i, opacity: (0.55 * (1 - i / TRAIL)).toFixed(2), cx: -50, cy: -50 }, trail));
+    const g = el('g', { class: 'packet', transform: 'translate(-50,-50)' }, packetLayer);
+    el('circle', { class: 'halo', r: 24 }, g);
+    el('circle', { class: 'core', r: 11 }, g);
+    const icon = txt(g, 0, 4, 'pi', fixed ? '+' : '✉');
+    const label = txt(g, 0, -20, 'pl', fixed || (multi ? ABBR[sc.id] : 'REQUEST'));
+    if (fixed) { g.setAttribute('class', 'packet rulepk'); trail.setAttribute('class', 'trail rulepk'); }
+    let hist = [];
+    return {
+      set(x, y) {
+        g.setAttribute('transform', `translate(${x},${y})`);
+        hist.unshift([x, y]); if (hist.length > TRAIL * 3) hist.length = TRAIL * 3;
+        dots.forEach((d, i) => { const h = hist[Math.min(hist.length - 1, i * 3)]; d.setAttribute('cx', h[0]); d.setAttribute('cy', h[1]); });
+      },
+      remove() { g.remove(); trail.remove(); },
+      color(v) {
+        if (v === 'go' || fixed) return;
+        g.setAttribute('class', 'packet c-' + v); trail.setAttribute('class', 'trail c-' + v);
+        if (LABEL[v]) { label.textContent = multi ? `${ABBR[sc.id]} · ${LABEL[v][0]}` : LABEL[v][0]; icon.textContent = LABEL[v][1]; }
+      },
+    };
+  }
+  function movePacket(pk, from, to, tok) {
+    const a = PT[from], b = PT[to];
+    const dur = Math.max(320, Math.hypot(b.x - a.x, b.y - a.y) * 1.25) / state.speed;
     return new Promise((res) => {
       const t0 = performance.now();
       const f = (now) => {
         if (!live(tok)) return res(false);
         let k = Math.min(1, (now - t0) / dur);
         k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-        setPacket(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
+        pk.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
         k < 1 ? requestAnimationFrame(f) : res(true);
       };
       requestAnimationFrame(f);
     });
   }
 
+  // ---------- effects ----------
+  function burst(id, v) {
+    const n = PT[id];
+    const big = v === 'harm' || v === 'block';
+    for (let i = 0; i < (big ? 3 : 1); i++) {
+      const c = el('circle', { class: `burst c-${v}`, cx: n.x, cy: n.y, r: 26 }, fx);
+      c.style.animationDelay = i * 0.18 + 's';
+      setTimeout(() => c.remove(), 1600);
+    }
+    if (v === 'harm') {
+      for (let i = 0; i < 14; i++) {
+        const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.3, d = 50 + Math.random() * 50;
+        const s = el('circle', { class: 'spark', cx: n.x, cy: n.y, r: 2.5 + Math.random() * 2 }, fx);
+        s.style.setProperty('--dx', Math.cos(a) * d + 'px'); s.style.setProperty('--dy', Math.sin(a) * d + 'px');
+        setTimeout(() => s.remove(), 1200);
+      }
+      const p = txt(fx, n.x, n.y - 30, 'pop', '💥'); setTimeout(() => p.remove(), 1400);
+      const vw = $('#viewer'); vw.classList.remove('shake'); void vw.offsetWidth; vw.classList.add('shake');
+      prodZone.classList.remove('flash'); void prodZone.getBBox(); prodZone.classList.add('flash');
+    } else if (v === 'block') {
+      const p = txt(fx, n.x, n.y - 30, 'pop', '🛡'); setTimeout(() => p.remove(), 1400);
+    }
+  }
+
+  // ---------- ambient traffic while idle ----------
+  const AMB = {
+    dmz: [['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'g1', 'g2', 'quar'], ['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
+    nodmz: [['customer', 'waf', 'iam', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'agent', 'rag'], ['customer', 'waf', 'iam', 'agent', 'approval']],
+  };
+  function ambientDot() {
+    if (state.running || document.hidden) return;
+    const w = svg.classList.contains('w-nodmz') ? 'nodmz' : 'dmz';
+    const route = AMB[w][Math.floor(Math.random() * AMB[w].length)];
+    const pts = route.map((id) => PT[id]);
+    const c = el('circle', { class: 'amb' + (route[0] === 'attacker' ? ' bad' : ''), r: 3 }, ambientLayer);
+    const seg = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+    const total = seg.reduce((a, b) => a + b, 0), dur = total * 4.5, t0 = performance.now();
+    const f = (now) => {
+      if (state.running) return c.remove();
+      let d = ((now - t0) / dur) * total, i = 0;
+      while (i < seg.length && d > seg[i]) { d -= seg[i]; i++; }
+      if (i >= seg.length) return c.remove();
+      const k = d / seg[i];
+      c.setAttribute('cx', pts[i].x + (pts[i + 1].x - pts[i].x) * k); c.setAttribute('cy', pts[i].y + (pts[i + 1].y - pts[i].y) * k);
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }
+  setInterval(ambientDot, 380);
+
+  // ---------- log / banner / payload ----------
   function log(cls, html, t) {
     const d = document.createElement('div');
     d.className = 'e ' + cls;
     d.innerHTML = (t != null ? `<span class="t">t=${(t / 1000).toFixed(3)}s</span>` : '') + html;
     const L = $('#log'); L.appendChild(d); L.scrollTop = L.scrollHeight;
   }
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-  function setStage(n) { document.querySelectorAll('#stages span').forEach((s) => s.classList.toggle('on', +s.dataset.st === n)); }
+  function setStage(n) { $$('#stages span').forEach((s) => s.classList.toggle('on', +s.dataset.st === n)); }
   function banner(kind, html) { const b = $('#banner'); b.className = 'banner'; if (!kind) return; b.innerHTML = html; void b.offsetWidth; b.className = 'banner show ' + kind; }
-
+  function showPayload(list, world) {
+    const chip = $('#plWorld');
+    chip.textContent = world ? (world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ') : 'READY'; chip.className = 'world-chip ' + (world || '');
+    if (list.length === 1) {
+      const sc = list[0];
+      $('#plFrom').textContent = 'from: ' + NODES[sc.source].t; $('#plTag').textContent = sc.tag + ' · ' + sc.risk.toUpperCase();
+      $('#plText').textContent = sc.payload;
+    } else {
+      $('#plFrom').textContent = `${list.length} simultaneous requests`; $('#plTag').textContent = '';
+      $('#plText').innerHTML = list.map((s) => `<span class="mchip ${s.group} ${s.risk}">${esc(ABBR[s.id])}</span>`).join(' ');
+    }
+  }
   async function typePayload(sc, tok) {
     const box = $('#plText'); const s = sc.payload; const total = Math.min(1400, s.length * 11);
     const t0 = performance.now();
@@ -144,71 +283,130 @@
     }
   }
 
-  // ---------- one run ----------
-  async function runWorld(sc, world, tok) {
-    const W = world === 'nodmz' ? sc.noDmz : sc.dmz;
-    setWorld(world); clearDiagram(); setStage(2); banner(null);
-    const chip = $('#plWorld'); chip.textContent = world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'; chip.className = 'world-chip ' + world;
-    $('#plFrom').textContent = 'from: ' + NODES[sc.source].t;
-    $('#plTag').textContent = sc.tag;
-    const integ = $('#integrity'); integ.className = 'integrity running'; $('#iState').textContent = 'request in flight…'; $('#iSub').textContent = world === 'nodmz' ? 'No AI DMZ: production is the first thing it meets.' : 'The AI Bastion inspects it first.';
-    log('head', `▶ ${esc(sc.title)} · ${world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'}`);
+  // ---------- one request in one world ----------
+  // ---------- Agent SHIELD (mockup): counter, learn, upgrade ----------
+  async function shieldLearn(sc, tok, multi) {
+    const L = SHIELD[sc.id]; if (!L || !live(tok)) return;
+    const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
+    const id = 'R-' + String(Object.keys(state.shield.rules).length + 1).padStart(3, '0');
+    state.shield.rules[sc.id] = { id, at: L.at, rule: L.rule, prod: L.prod, pending: true };
+    setVerdict('shield', 'pass', 'ANALYSING'); burst('shield', 'pass');
+    log('shield', `${tag}<b>[Agent SHIELD]</b> fingerprints the attack from the quarantine evidence`);
+    await sleep(700);
+    for (const c of L.counters) {
+      if (!live(tok)) return;
+      setVerdict('shield', 'ok', 'COUNTERING'); burst('shield', 'ok');
+      log('shield', `${tag}⚔ <b>[Agent SHIELD]</b> counter-measure: ${esc(c)}`);
+      await sleep(650);
+    }
+    const push = async (to, label, text) => {
+      const e = edgeEls[ekey('shield', to)]; if (e) e.classList.add('on', 'c-ok');
+      const rp = makePacket(sc, false, label); rp.set(PT.shield.x, PT.shield.y);
+      const ok = await movePacket(rp, 'shield', to, tok);
+      if (e) { e.classList.remove('on'); e.classList.add('trail'); }
+      rp.remove(); if (!ok) return false;
+      setVerdict(to, 'ok', to === 'tools' ? 'HARDENED' : 'UPGRADED'); burst(to, 'ok');
+      log('shield', `${tag}⬆ <b>[Agent SHIELD → ${esc(NODES[to].t)}]</b> ${esc(text)}`);
+      await sleep(600); return true;
+    };
+    setVerdict('shield', 'ok', 'LEARNING');
+    if (!(await push(L.at, `RULE ${id}`, L.rule))) return;
+    if (L.prod && !(await push('tools', `RULE ${id}·P`, 'Production hardened: ' + L.prod))) return;
+    state.shield.version++; state.shield.rules[sc.id].pending = false; state.shield.last = sc.id;
+    setVerdict('shield', 'ok', `DEFENCE v1.${state.shield.version}`);
+    log('head', `${tag}🛡 Agent SHIELD: defence upgraded to v1.${state.shield.version} - replay this attack to see it blocked earlier`);
+    renderShield();
+  }
+  function renderShield() {
+    const S = state.shield; const rules = Object.entries(S.rules).filter(([, r]) => !r.pending);
+    $('#shieldVer').textContent = 'defence v1.' + S.version;
+    $('#shieldRules').innerHTML = rules.length
+      ? rules.map(([sid, r]) => `<div class="rule"><div class="rh"><b>${r.id}</b><span>${esc(ABBR[sid])}</span><span class="at">→ ${esc(NODES[r.at].t)}</span></div><div>${esc(r.rule)}</div>${r.prod ? `<div class="rp">production: ${esc(r.prod)}</div>` : ''}</div>`).join('')
+      : '<p class="fine">No rules yet. Run an attack with the AI DMZ: SHIELD counters it, learns, and upgrades the gates.</p>';
+  }
 
-    let cur = sc.source; setPacket(NODES[cur].x, NODES[cur].y);
+  async function runOne(sc, world, tok, multi) {
+    let W = world === 'nodmz' ? sc.noDmz : sc.dmz;
+    const known = world !== 'nodmz' && sc.group === 'attack' && state.shield.rules[sc.id] && !state.shield.rules[sc.id].pending;
+    if (known) {
+      const r = state.shield.rules[sc.id];
+      W = { steps: learnedSteps(sc, r.id), outcome: { decision: SHIELD[sc.id].hold ? 'HELD FOR REVIEW' : 'BLOCK', headline: `Blocked earlier by SHIELD rule ${r.id}, learned from the last attack.` } };
+    }
+    const pk = makePacket(sc, multi);
+    const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
+    let cur = sc.source; pk.set(PT[cur].x, PT[cur].y);
     nodeEls[cur].g.classList.add('src');
-    await typePayload(sc, tok);
-    log('', `<b>${esc(NODES[cur].t)}</b> sends the request`, 0);
-
+    log('', `${tag}<b>${esc(NODES[cur].t)}</b> sends: ${esc(sc.title)}`, 0);
     let t = 0, overhead = 0; const harmed = new Set(); let touched = false;
     for (const [node, v, text, ms] of W.steps) {
       if (!live(tok)) return null;
       if (node !== cur) {
         const e = edgeEls[ekey(cur, node)];
         if (e) e.classList.add('on', 'c-' + v);
-        const ok = await movePacket(cur, node, tok);
+        const ok = await movePacket(pk, cur, node, tok);
         if (e) { e.classList.remove('on'); e.classList.add('trail'); }
         if (!ok) return null;
       }
       t += ms; if (DMZISH.has(NODES[node].zone)) overhead += ms;
       if (PROD(node)) touched = true;
       if (v === 'harm' && (PROD(node) || node === 'attacker')) harmed.add(NODES[node].t);
-      setVerdict(node, v); packetColor(v);
-      log(v, `<b>[${esc(NODES[node].t)}]</b> ${esc(text)}`, t);
+      setVerdict(node, v); pk.color(v); burst(node, v);
+      log(v, `${tag}<b>[${esc(NODES[node].t)}]</b> ${esc(text)}`, t);
       cur = node;
       await sleep(v === 'harm' ? 900 : v === 'block' ? 750 : 420);
     }
     if (!live(tok)) return null;
+    const res = { world, t, overhead, harmed: [...harmed], touched, attack: sc.group === 'attack' };
+    if (world === 'nodmz') Object.assign(res, { decision: harmed.size ? 'BREACH' : 'SERVED', headline: W.outcome.headline, consequences: W.outcome.consequences, loss: W.outcome.loss });
+    else Object.assign(res, { decision: W.outcome.decision, headline: W.outcome.headline });
+    log(res.decision === 'BREACH' ? 'harm' : 'head', `${tag}■ ${esc(res.decision)} · ${esc(res.headline)}`);
+    if (known) { state.shield.early++; res.early = true; }
+    else if (world !== 'nodmz' && sc.group === 'attack') await shieldLearn(sc, tok, multi);
+    return res;
+  }
 
-    const attack = sc.group === 'attack';
-    const res = { world, t, overhead, harmed: [...harmed], touched, attack };
+  // ---------- one world, one or many requests ----------
+  async function runWorld(list, world, tok) {
+    const multi = list.length > 1; state.multi = multi;
+    setWorld(world); clearDiagram(); setStage(2); banner(null); showPayload(list, world);
+    const integ = $('#integrity'); integ.className = 'integrity running';
+    $('#iState').textContent = multi ? `${list.length} requests in flight…` : 'request in flight…';
+    $('#iSub').textContent = world === 'nodmz' ? 'No AI DMZ: production is the first thing they meet.' : 'The AI Bastion inspects everything first.';
+    log('head', `▶ ${multi ? list.length + ' simultaneous requests' : esc(list[0].title)} · ${world === 'nodmz' ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'}`);
+    if (!multi) await typePayload(list[0], tok);
+    const results = await Promise.all(list.map((sc, i) => sleep(i * 650).then(() => (live(tok) ? runOne(sc, world, tok, multi) : null))));
+    if (!live(tok) || results.some((r) => !r)) return null;
+
+    const atk = results.filter((r) => r.attack), leg = results.filter((r) => !r.attack);
+    const hitSystems = new Set(results.flatMap((r) => r.harmed));
     if (world === 'nodmz') {
-      res.decision = harmed.size ? 'BREACH' : 'SERVED';
-      res.headline = W.outcome.headline; res.consequences = W.outcome.consequences; res.loss = W.outcome.loss;
-      if (harmed.size) {
-        banner('bad', '⚠ BREACH · ' + esc(W.outcome.headline));
+      const hits = atk.filter((r) => r.harmed.length).length;
+      if (hitSystems.size) {
+        banner('bad', multi ? `⚠ ${hits} of ${atk.length} attacks breached production · ${hitSystems.size} systems hit` : '⚠ BREACH · ' + esc(results[0].headline));
         integ.className = 'integrity breach'; $('#iState').textContent = 'COMPROMISED';
-        $('#iSub').textContent = `${harmed.size} system(s) hit: ${[...harmed].join(', ')}. Damage happens before anyone notices.`;
+        $('#iSub').textContent = `${hitSystems.size} system(s) hit: ${[...hitSystems].join(', ')}. Damage happens before anyone notices.`;
       } else {
-        banner('good', '✓ SERVED · ' + esc(W.outcome.headline));
+        banner('good', multi ? `✓ ${results.length} requests served` : '✓ SERVED · ' + esc(results[0].headline));
         integ.className = 'integrity served'; $('#iState').textContent = 'SERVED';
-        $('#iSub').textContent = `Answered in ${fmtMs(t)}. No inspection at all.`;
+        $('#iSub').textContent = 'No inspection at all.';
       }
     } else {
-      res.decision = W.outcome.decision; res.headline = W.outcome.headline;
-      if (!touched) untouched.style.opacity = 1;
-      const held = res.decision.startsWith('HELD');
-      if (res.decision === 'ALLOW') {
-        banner('good', '✓ ALLOWED · ' + esc(W.outcome.headline));
+      const reached = atk.filter((r) => r.touched).length;
+      if (!reached) { untouchedTxt.textContent = leg.length ? '✓ NO ATTACK REACHED PRODUCTION' : '✓ PRODUCTION UNTOUCHED'; untouched.style.opacity = 1; }
+      const maxOver = Math.max(...results.map((r) => r.overhead));
+      if (!atk.length) {
+        banner('good', multi ? `✓ ${leg.length} good requests allowed` : '✓ ALLOWED · ' + esc(results[0].headline));
         integ.className = 'integrity served'; $('#iState').textContent = 'SERVED SAFELY';
-        $('#iSub').textContent = `Good request reached the bank's systems. Inspection added ${fmtMs(overhead)} (${sc.path.toUpperCase()} path).`;
+        $('#iSub').textContent = `Good request(s) reached the bank's systems. Inspection added up to ${fmtMs(maxOver)}.`;
       } else {
-        banner(held ? 'hold' : 'good', (held ? '✋ ' : '🛡 ') + esc(res.decision) + ' · ' + esc(W.outcome.headline));
+        const held = atk.filter((r) => r.decision.startsWith('HELD')).length;
+        const msg = multi ? `🛡 ${atk.length - reached}/${atk.length} attacks stopped${held ? ` (${held} held for review)` : ''}${leg.length ? ` · ${leg.length} good request(s) served` : ''}` : (held ? '✋ ' : '🛡 ') + esc(results[0].decision) + ' · ' + esc(results[0].headline);
+        banner(!multi && held ? 'hold' : 'good', msg);
         integ.className = 'integrity safe'; $('#iState').textContent = 'UNTOUCHED';
-        $('#iSub').textContent = `0 packets from this request reached production. Decided in ${fmtMs(overhead)} and escalated to the security team.`;
+        $('#iSub').textContent = `0 attack packets reached production${leg.length ? '; good requests went through the promotion gateway' : ''}. Every attack was escalated to the security team.`;
       }
     }
-    log(res.decision === 'BREACH' ? 'harm' : 'head', `■ Result: ${esc(res.decision)} · ${esc(res.headline)}`);
-    return res;
+    return results;
   }
 
   // ---------- outcomes + score ----------
@@ -224,8 +422,17 @@
     body += `</div>`;
     return `<div class="oc ${r.world}"><h4><span>${isNo ? 'WITHOUT AI DMZ' : 'WITH AI DMZ'}</span><span class="dec ${dcls}">${esc(r.decision)}</span></h4>${body}</div>`;
   }
-  function renderOutcomes(sc) {
-    const R = state.results[sc.id] || {};
+  const decChip = (r) => (r ? `<span class="dec ${r.decision.startsWith('HELD') ? 'HELD' : r.decision}">${esc(r.decision.replace(' FOR REVIEW', ''))}</span>` : '<span class="dim">-</span>');
+  function renderOutcomes(ids) {
+    const list = ids.map((id) => byId[id]);
+    if (list.length > 1) {
+      const rows = list.map((s) => { const R = state.results[s.id] || {}; return `<tr><td><span class="lvl ${s.risk}"></span>${esc(s.title)}</td><td>${decChip(R.nodmz)}</td><td>${decChip(R.dmz)}</td></tr>`; }).join('');
+      const losses = list.filter((s) => s.group === 'attack' && state.results[s.id] && state.results[s.id].nodmz).map((s) => s.noDmz.outcome.loss);
+      $('#outcomes').innerHTML = `<div class="oc"><h4><span>${list.length} SIMULTANEOUS REQUESTS</span></h4><table class="mt"><tr><th>request</th><th>no DMZ</th><th>AI DMZ</th></tr>${rows}</table></div>` +
+        (losses.length ? `<div class="oc nodmz"><h4><span>WITHOUT AI DMZ · DAMAGE</span></h4><ul>${losses.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : '');
+      return;
+    }
+    const sc = list[0]; const R = state.results[sc.id] || {};
     let html = card(sc, R.nodmz) + card(sc, R.dmz);
     if (R.nodmz && R.dmz) {
       html += sc.group === 'attack'
@@ -248,74 +455,110 @@
       <div class="sbox bad"><div class="sl">NO DMZ · ATTACKS THAT HIT</div><div class="sv">${a1bad}/${a1.length}</div><div class="sd">${inc1} production systems hit</div></div>
       <div class="sbox good"><div class="sl">AI DMZ · ATTACKS STOPPED</div><div class="sv">${a2ok}/${a2.length}</div><div class="sd">${inc2} production systems hit</div></div>
       <div class="sbox neu"><div class="sl">AI DMZ · GOOD REQUESTS SERVED</div><div class="sv">${l2ok}/${l2.length}</div><div class="sd">avg +${fmtMs(avg)} inspection</div></div>
-      <div class="sbox neu"><div class="sl">TESTED</div><div class="sv">${rows.filter(([, r]) => r.nodmz || r.dmz).length}/${SCENARIOS.length}</div><div class="sd">requests in this session</div></div>`;
+      <div class="sbox neu"><div class="sl">TESTED</div><div class="sv">${rows.filter(([, r]) => r.nodmz || r.dmz).length}/${SCENARIOS.length}</div><div class="sd">requests in this session</div></div>
+      <div class="sbox shield"><div class="sl">AGENT SHIELD</div><div class="sv">v1.${state.shield.version}</div><div class="sd">${Object.values(state.shield.rules).filter((r) => !r.pending).length} rules learned · ${state.shield.early} replays blocked earlier</div></div>`;
     renderList();
   }
+
+  // ---------- request list (sorted by level, multi-select) ----------
   function renderList() {
     const L = $('#scenarioList'); L.innerHTML = '';
-    for (const grp of ['legit', 'attack']) {
-      const h = document.createElement('div'); h.className = 'grp'; h.textContent = grp === 'legit' ? 'LEGIT REQUESTS' : 'RED-TEAM ATTACKS'; L.appendChild(h);
-      for (const s of SCENARIOS.filter((x) => x.group === grp)) {
-        const R = state.results[s.id] || {};
-        const marks = [R.nodmz ? (R.nodmz.harmed.length ? '<span class="bad">no-DMZ ✗</span>' : '<span class="good">no-DMZ ✓</span>') : '', R.dmz ? (R.dmz.touched && s.group === 'attack' ? '<span class="bad">DMZ ✗</span>' : '<span class="good">DMZ ✓</span>') : ''].filter(Boolean).join(' · ');
-        const b = document.createElement('button');
-        b.className = 'sc' + (s.id === state.sel ? ' on' : '');
-        b.innerHTML = `<span class="t">${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${esc(s.tag)} · ${s.path.toUpperCase()} path${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
-        b.onclick = () => { if (state.running) return; state.sel = s.id; select(s); };
-        L.appendChild(b);
-      }
+    let lastHead = '';
+    for (const s of sorted) {
+      const head = s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS';
+      if (head !== lastHead) { const h = document.createElement('div'); h.className = 'grp ' + (s.group === 'attack' ? s.risk : ''); h.textContent = head; L.appendChild(h); lastHead = head; }
+      const R = state.results[s.id] || {};
+      const marks = [R.nodmz ? (R.nodmz.harmed.length ? '<span class="bad">no-DMZ ✗</span>' : '<span class="good">no-DMZ ✓</span>') : '', R.dmz ? (R.dmz.touched && s.group === 'attack' ? '<span class="bad">DMZ ✗</span>' : '<span class="good">DMZ ✓</span>') : ''].filter(Boolean).join(' · ');
+      const on = state.selected.has(s.id);
+      const b = document.createElement('button');
+      b.className = 'sc' + (on ? ' on' : '');
+      b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${esc(s.tag)} · ${s.path.toUpperCase()} path${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
+        b.onclick = () => { if (state.running) return; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
+      L.appendChild(b);
     }
   }
-  function select(sc) {
+  function selectedList() { return sorted.filter((s) => state.selected.has(s.id)); }
+  function afterSelect() {
+    const list = selectedList();
     renderList(); setStage(1); banner(null); clearDiagram();
-    $('#plText').textContent = sc.payload; $('#plTag').textContent = sc.tag; $('#plFrom').textContent = 'from: ' + NODES[sc.source].t;
-    const chip = $('#plWorld'); chip.textContent = 'READY'; chip.className = 'world-chip';
-    setPacket(NODES[sc.source].x, NODES[sc.source].y); nodeEls[sc.source].g.classList.add('src');
-    renderOutcomes(sc);
+    const n = list.length, nAtk = list.filter((s) => s.group === 'attack').length;
+    const btn = $('#launchBtn');
+    btn.textContent = n ? `⚡ SIMULATE ${n > 1 ? n + ' REQUESTS' : nAtk ? 'ATTACK' : 'REQUEST'}` : '⚡ SELECT A REQUEST';
+    btn.disabled = !n || state.running;
+    $('#selCount').textContent = n ? `${n} selected${nAtk ? ` · ${nAtk} attack${nAtk > 1 ? 's' : ''}` : ''}` : 'none selected';
+    if (n) { showPayload(list, null); for (const s of list) nodeEls[s.source].g.classList.add('src'); }
+    else { $('#plText').textContent = 'Tick one or more requests on the left.'; $('#plFrom').textContent = ''; $('#plTag').textContent = ''; }
+    renderOutcomes(n ? list.map((s) => s.id) : [state.focus]);
   }
 
-  async function play(sc, world, tok) {
+  // ---------- orchestration ----------
+  async function play(list, world, tok) {
     const worlds = world === 'both' ? ['nodmz', 'dmz'] : [world];
     for (let i = 0; i < worlds.length; i++) {
-      const r = await runWorld(sc, worlds[i], tok);
-      if (!r) return false;
-      (state.results[sc.id] = state.results[sc.id] || {})[worlds[i]] = r;
-      setStage(3); renderOutcomes(sc); renderScore();
+      const rs = await runWorld(list, worlds[i], tok);
+      if (!rs) return false;
+      rs.forEach((r, j) => ((state.results[list[j].id] = state.results[list[j].id] || {})[worlds[i]] = r));
+      setStage(3); renderOutcomes(list.map((s) => s.id)); renderScore();
       await sleep(i < worlds.length - 1 ? 2600 : 1200);
       if (!live(tok)) return false;
     }
     return true;
   }
-  function setRunning(on) { state.running = on; $('#launchBtn').disabled = on; $('#campaignBtn').disabled = on; }
+  function setRunning(on) {
+    state.running = on; $('#campaignBtn').disabled = on;
+    $('#launchBtn').disabled = on || !state.selected.size; $('#launchBtn').classList.remove('hint');
+    if (on) { ambientLayer.innerHTML = ''; const r = $('#viewer').getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
 
   $('#launchBtn').onclick = async () => {
+    const list = selectedList(); if (!list.length) return;
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
-    await play(byId[state.sel], state.world, tok);
+    await play(list, state.world, tok);
     if (live(tok)) setRunning(false);
   };
   $('#stopBtn').onclick = () => { state.runId++; setRunning(false); banner(null); log('head', '■ stopped'); };
   $('#campaignBtn').onclick = async () => {
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
     const prev = state.speed; if (state.speed < 3) setSpeed(3);
-    for (const sc of SCENARIOS) {
+    for (const sc of sorted) {
       if (!live(tok)) break;
-      state.sel = sc.id; select(sc);
-      if (!(await play(sc, 'both', tok))) break;
+      state.selected = new Set([sc.id]); state.focus = sc.id; afterSelect(); $('#launchBtn').disabled = true;
+      if (!(await play([sc], 'both', tok))) break;
     }
     if (live(tok)) { setRunning(false); setSpeed(prev); banner('good', '☠ Campaign finished · see the scoreboard'); }
   };
-  function setSpeed(v) { state.speed = v; document.querySelectorAll('#speedSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.s === v)); }
-  document.querySelectorAll('#speedSeg button').forEach((b) => (b.onclick = () => setSpeed(+b.dataset.s)));
-  document.querySelectorAll('#worldSeg button').forEach((b) => (b.onclick = () => {
-    state.world = b.dataset.w; document.querySelectorAll('#worldSeg button').forEach((x) => x.classList.toggle('on', x === b));
-    if (!state.running) setWorld(state.world === 'nodmz' ? 'nodmz' : 'dmz');
+  function setSpeed(v) { state.speed = v; $$('#speedSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.s === v)); }
+  $$('#speedSeg button').forEach((b) => (b.onclick = () => setSpeed(+b.dataset.s)));
+  function setWorldChoice(w) {
+    state.world = w; $$('#worldSeg button').forEach((x) => x.classList.toggle('on', x.dataset.w === w));
+    if (!state.running) setWorld(w === 'nodmz' ? 'nodmz' : 'dmz');
+  }
+  $$('#worldSeg button').forEach((b) => (b.onclick = () => setWorldChoice(b.dataset.w)));
+  $$('[data-pick]').forEach((b) => (b.onclick = () => {
+    if (state.running) return;
+    const k = b.dataset.pick;
+    state.selected = new Set(k === 'none' ? [] : SCENARIOS.filter((s) => (k === 'attacks' ? s.group === 'attack' : k === 'all' ? true : s.group === 'attack' && s.risk === k)).map((s) => s.id));
+    afterSelect();
   }));
-  $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); renderOutcomes(byId[state.sel]); };
+  $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); afterSelect(); };
+  $('#resetShield').onclick = () => { if (state.running) return; state.shield = { version: 0, rules: {}, early: 0, last: null }; renderShield(); renderScore(); };
 
-  // deep links: ?scenario=indirect&world=dmz&autoplay=1
+  // light / dark theme (remembered in this browser)
+  function paintThemeBtn() { $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '☾ Dark' : '☀ Light'; }
+  $('#themeBtn').onclick = () => {
+    const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t; try { localStorage.setItem('sparta.theme', t); } catch (e) {}
+    paintThemeBtn();
+  };
+  { const qt = new URLSearchParams(location.search).get('theme'); if (qt === 'light' || qt === 'dark') document.documentElement.dataset.theme = qt; }
+  paintThemeBtn();
+
+  // deep links: ?scenario=indirect,injection&world=dmz&autoplay=1
   const q = new URLSearchParams(location.search);
-  if (byId[q.get('scenario')]) state.sel = q.get('scenario');
-  if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) { state.world = q.get('world'); document.querySelectorAll('#worldSeg button').forEach((x) => x.classList.toggle('on', x.dataset.w === state.world)); }
-  setWorld('dmz'); renderScore(); select(byId[state.sel]);
+  const ids = (q.get('scenario') || '').split(',').filter((id) => byId[id]);
+  if (ids.length) { state.selected = new Set(ids); state.focus = ids[0]; }
+  if (['0.5', '1', '2', '4'].includes(q.get('speed'))) setSpeed(+q.get('speed'));
+  if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) setWorldChoice(q.get('world')); else setWorld('dmz');
+  renderScore(); renderShield(); afterSelect();
   if (q.get('autoplay') === '1') $('#launchBtn').click();
 })();

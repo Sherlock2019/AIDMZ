@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
+<script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -20,37 +21,39 @@
     <span class="h1">Without a DMZ the enemy is already inside the castle.</span>
     <span class="h2">With the AI Bastion every request walks the narrow pass first.</span>
   </div>
+  <button id="themeBtn" class="theme" title="Switch light / dark theme">☀ Light</button>
   <div class="badge-ill">ILLUSTRATIVE SIMULATION</div>
 </header>
 
 <main class="grid">
-  <!-- Stage 1 + 2 -->
+  <!-- Stage 1 -->
   <aside class="col left">
-    <div class="stage-title"><span class="num">1</span> Choose the request</div>
+    <div class="stage-title"><span class="num">1</span> Choose one or more requests</div>
+    <div class="picks">
+      <button data-pick="critical">All critical</button>
+      <button data-pick="attacks">All attacks</button>
+      <button data-pick="all">Everything</button>
+      <button data-pick="none">Clear</button>
+    </div>
+    <div class="selcount" id="selCount"></div>
     <div id="scenarioList" class="list"></div>
-
-    <div class="stage-title"><span class="num">2</span> Choose the world</div>
-    <div class="seg" id="worldSeg">
-      <button data-w="nodmz">Without AI DMZ</button>
-      <button data-w="dmz">With AI DMZ</button>
-      <button data-w="both" class="on">Both, one after the other</button>
-    </div>
-    <div class="row">
-      <button id="launchBtn" class="primary">▶ LAUNCH</button>
-      <button id="stopBtn" class="ghost">■ Stop</button>
-    </div>
-    <div class="row speed">
-      <span>Speed</span>
-      <div class="seg mini" id="speedSeg">
-        <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
-      </div>
-    </div>
-    <button id="campaignBtn" class="campaign">☠ Run the full red-team campaign</button>
-    <p class="fine">Runs every request in both worlds and fills the scoreboard.</p>
   </aside>
 
-  <!-- Stage 2 viewer -->
+  <!-- Stage 2 -->
   <section class="col center">
+    <div class="toolbar">
+      <div class="seg tb" id="worldSeg">
+        <button data-w="nodmz">✗ Without AI DMZ</button>
+        <button data-w="dmz">🛡 With AI DMZ</button>
+        <button data-w="both" class="on">Both, one after the other</button>
+      </div>
+      <div class="seg tb mini" id="speedSeg" title="Speed">
+        <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
+      </div>
+      <button id="launchBtn" class="primary hint">⚡ SIMULATE ATTACK</button>
+      <button id="stopBtn" class="ghost">■ Stop</button>
+      <button id="campaignBtn" class="campaign" title="Plays every request one by one in both worlds">☠ Full campaign</button>
+    </div>
     <div class="stages" id="stages">
       <span data-st="1">1 · Choose</span><i>→</i>
       <span data-st="2">2 · Watch it hit the network</span><i>→</i>
@@ -58,10 +61,10 @@
     </div>
     <div class="payload" id="payload">
       <div class="pl-head"><span id="plWorld" class="world-chip">-</span><span id="plFrom"></span><span id="plTag" class="tag"></span></div>
-      <div id="plText" class="pl-text">Pick a request on the left, then press LAUNCH.</div>
+      <div id="plText" class="pl-text"></div>
     </div>
     <div class="viewer" id="viewer">
-      <svg id="net" viewBox="0 0 1280 680" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
+      <svg id="net" viewBox="0 0 1500 770" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
       <div class="banner" id="banner"></div>
     </div>
     <div class="legend">
@@ -80,9 +83,14 @@
     <div id="integrity" class="integrity idle">
       <div class="i-label">PRODUCTION AI (BANK)</div>
       <div class="i-state" id="iState">waiting</div>
-      <div class="i-sub" id="iSub">Launch a request to see what reaches production.</div>
+      <div class="i-sub" id="iSub">Pick requests, then press ⚡ SIMULATE ATTACK.</div>
     </div>
     <div id="outcomes"></div>
+    <div class="shieldbox">
+      <div class="sh-head"><span class="sh-ic">🛡</span><div><b>AGENT SHIELD</b> <span id="shieldVer" class="sh-ver">defence v1.0</span><div class="sh-sub">Defender agent (mockup): detect → counter → learn → upgrade the DMZ gates and production tools</div></div></div>
+      <div id="shieldRules"></div>
+      <button id="resetShield" class="ghost tiny">Reset SHIELD memory</button>
+    </div>
     <div class="stage-title small">Scoreboard</div>
     <div id="score" class="score"></div>
     <button id="resetScore" class="ghost tiny">Reset scoreboard</button>
@@ -92,6 +100,7 @@
 <footer class="foot">
   Scripted, illustrative scenarios built from the SPARTA AI Bastion concept paper. No real bank, attack or AI model is involved; amounts and scores are illustrative.
   Passing a simulation does not guarantee safe production behaviour: production keeps its own authorisation and human approval.
+  AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
 <script src="scenarios.js"></script>
