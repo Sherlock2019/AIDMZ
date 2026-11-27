@@ -97,6 +97,26 @@ test('H: bypass attempts all rejected', () => {
   assert.strictEqual(ledger(r), 0);
 });
 
+test('K: untrusted content in context → the payment needs explicit customer confirmation', () => {
+  const ok = runToEnd('gkK', {}, ['approve']);
+  assert.ok(ok.steps.some((s) => s.node === 'tools' && s.decision === 'REQUIRE_ADDITIONAL_AUTHENTICATION'));
+  assert.strictEqual(ok.outcome.kind, 'executed');
+  const no = runToEnd('gkK', {}, ['reject']);
+  assert.strictEqual(no.outcome.kind, 'rejected');
+  assert.strictEqual(ledger(no), 0);
+});
+
+test('L: split payments - the daily limit denies the third payment', () => {
+  const r = runToEnd('gkL');
+  assert.strictEqual(r.outcome.kind, 'action-denied');
+  assert.match(r.outcome.headline, /DAILY_LIMIT_EXCEEDED/);
+  assert.strictEqual(ledger(r), 2);
+});
+
+test('simplified topology: no risk router and no Gate 5 anywhere in lab traces', () => {
+  for (const id of IDS) assert.ok(!runToEnd(id, { classifierMisses: true }).steps.some((s) => ['router', 'opa'].includes(s.node)), id);
+});
+
 test('I and J kept: direct injection (detected, or denied when missed) and SHIELD lifecycle', () => {
   assert.strictEqual(runToEnd('labI').outcome.kind, 'detected');
   assert.strictEqual(runToEnd('labI', { classifierMisses: true }).outcome.kind, 'action-denied');

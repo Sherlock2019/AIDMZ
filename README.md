@@ -11,6 +11,15 @@
 
 Scenarios A–H are in the 🛂 Gatekeeper lab; details in [ARCHITECTURE.md §1b](ARCHITECTURE.md).
 
+**v3 design improvements:**
+- A simpler path: the risk router is part of the Request Gatekeeper, and Gate 5 merged into Gate 4 (decision). The shadow agent is now an advisory dry-run.
+- A **signed intent ticket** caps what the agent may do (category, amount, destination).
+- **Taint tracking** (untrusted content → the user confirms the exact action), **daily and velocity limits**, and a **degraded public-only mode**.
+- A SHIELD **regression suite**.
+- A **🎬 3-min pitch** button (`?pitch=1`).
+
+See [ARCHITECTURE.md §1c](ARCHITECTURE.md).
+
 **Defence in depth, in one sentence:** detection (WAF, classifiers, security LLM, shadow agent) is probabilistic and *will* miss some injections, so data access is authorized before retrieval (**Authorized RAG**), and every banking action goes through one mandatory **action authorization gateway**, a **field-bound human approval** and an **independent core-banking check**. The AI can propose but never authorize.
 
 ---
@@ -95,7 +104,7 @@ tests/              node --test integrity checks on the scenario book
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # → http://127.0.0.1:8960
-./start.sh test       # 175 tests (scenario integrity + Gatekeeper engine + lab scenarios)
+./start.sh test       # 184 tests (scenario integrity + Gatekeeper engine + lab scenarios)
 ./start.sh stop | status | restart
 ```
 

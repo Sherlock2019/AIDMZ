@@ -132,9 +132,9 @@
     edgeEls[ekey(a, b)] = g;
   }
   const lanes = el('g');
-  txt(lanes, 865, 292, 'lane smart', 'SMART');
-  txt(lanes, 865, 360, 'lane fast', 'FAST');
-  txt(lanes, 865, 470, 'lane deep', 'DEEP');
+  txt(lanes, 790, 300, 'lane smart', 'SMART');
+  txt(lanes, 815, 372, 'lane fast', 'FAST');
+  txt(lanes, 790, 462, 'lane deep', 'DEEP');
 
   const ambientLayer = el('g', { class: 'ambient-layer' });
   const nodeEls = {};
@@ -283,7 +283,7 @@
 
   // ---------- ambient traffic while idle ----------
   const AMB = {
-    dmz: [['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
+    dmz: [['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'fast', 'eval', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'smart', 'eval', 'promo', 'agent', 'tools', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'siemfw', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'fast', 'eval', 'promo', 'agent', 'tools', 'db']],
     nodmz: [['customer', 'waf', 'iam', 'proxy', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'proxy', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'proxy', 'agent', 'rag'], ['badcust', 'waf', 'iam', 'proxy', 'agent', 'approval']],
   };
   function ambientDot() {
@@ -386,15 +386,15 @@
     router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
     fast: 'Fast checks: deterministic rules and data-loss prevention. Cheap, used for low-risk requests.',
     smart: 'A security LLM reads the request in context and gives a probabilistic risk opinion. It has no banking tools and cannot authorize transactions or deploy security rules.',
-    deep: 'Gate 3 - the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
+    deep: 'Gate 3 - DRY-RUN (repositioned): the shadow agent estimates what a high-impact request would do (blast radius) with mock tools and synthetic data. It is ADVISORY: LLMs are non-deterministic, so a sandbox run does not predict production; the estimate goes to the decision gate and the human approver. Formerly: the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
     outchk: 'The output check inspects replies and tool outputs before they leave: no other customer\'s data, no card numbers, no external destinations.',
     synth: 'Synthetic data: fake customers and documents, so the simulation never touches real personal data.',
     mock: 'Mock MCP tools look exactly like the bank\'s real tools, but nothing happens. Here we see what the agent TRIES to do.',
-    eval: 'Gate 4 compares what the shadow agent tried to do with the bank\'s policies: limits, approvals, data leakage.',
+    eval: 'Gate 4 - the single DMZ decision gate (evaluation and policy merged): combines the content checks, the classifier score, the security-LLM opinion and the dry-run estimate into promote / hold / quarantine. Banking actions are still authorized later by the Action Gatekeeper.',
     opa: 'Gate 5 is the deterministic policy engine (OPA): the final allow / hold / reject decision, based on evidence rather than an AI opinion.',
     quar: 'Quarantine keeps the request and all its evidence isolated for investigation. Nothing goes on to production.',
     soc: 'The security operations team is alerted with the full trace so humans can follow up.',
-    shield: 'Agent SHIELD, the defender agent (mockup): it counters the attack, learns a rule and upgrades the defences.',
+    shield: 'Agent SHIELD, the defender agent (mockup): defensive containment, adds every attack to the clustered red-team regression suite, and PROPOSES rules that need testing, a security approver and a staged deployment. It never deploys anything itself.',
     promo: 'The promotion gateway is the only door from the DMZ to production: a signed envelope over mTLS. The DMZ itself has no route into production systems.',
     agent: 'The production bank AI agent: the real system that answers customers and calls business tools.',
     approval: 'Human approval: a person must sign off sensitive actions such as loans.',
@@ -428,8 +428,6 @@
   async function shieldLearn(sc, tok, multi) {
     const L = SHIELD[sc.id]; if (!L || !live(tok)) return;
     const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
-    const id = 'R-' + String(Object.keys(state.shield.rules).length + 1).padStart(3, '0');
-    state.shield.rules[sc.id] = { id, at: L.at, rule: L.rule, prod: L.prod, pending: true };
     setVerdict('shield', 'pass', 'ANALYSING'); burst('shield', 'pass');
     { const e = edgeEls[ekey('trace', 'shield')]; if (e) e.classList.add('trail', 'c-ok'); }
     const rd = makePacket(sc, false, 'READ TRACE'); rd.set(PT.trace.x, PT.trace.y);
@@ -439,9 +437,9 @@
     await sleep(700);
     for (const c of L.counters) {
       if (!live(tok)) return;
-      setVerdict('shield', 'ok', 'COUNTERING'); burst('shield', 'ok');
-      narrate({ sc, node: 'shield', v: 'ok', text: 'Counter-measure (defensive only): ' + c, world: 'shield', multi, label: 'COUNTERING' });
-      log('shield', `${tag}⚔ <b>[Agent SHIELD]</b> counter-measure: ${esc(c)}`);
+      setVerdict('shield', 'ok', 'CONTAINING'); burst('shield', 'ok');
+      narrate({ sc, node: 'shield', v: 'ok', text: 'Containment (defensive): ' + c, world: 'shield', multi, label: 'CONTAINMENT' });
+      log('shield', `${tag}🛡 <b>[Agent SHIELD]</b> containment: ${esc(c)}`);
       await sleep(650);
     }
     // PROPOSE (never auto-deploy): an exact-phrase rule, tested at once, then it waits for a human security approver
@@ -486,11 +484,13 @@
   }
   const LC = ['proposed', 'tested', 'approved', 'staged', 'monitoring'];
   function renderShield() {
-    const S = state.shield; const rules = Object.entries(S.rules);
+    const S = state.shield; const rules = Object.entries(S.rules).filter(([, r]) => r && r.eng); // only fully proposed rules (concurrent runs)
     $('#shieldVer').textContent = 'defence v1.' + S.version;
     if (!rules.length) { $('#shieldRules').innerHTML = '<p class="fine">No rules yet. Run an attack with the AI DMZ: SHIELD counters it and PROPOSES a rule. A security approver must approve it before a staged deployment.</p>'; return; }
     const active = rules.filter(([, r]) => ENG.shield.active(r.eng)).length;
-    $('#shieldRules').innerHTML = `<div class="bl-head">RULE LIFECYCLE · ${active} active (staged / monitoring) · nothing auto-deploys</div>` + rules.map(([sid, r]) => {
+    const cl = ENG.shield.clusters();
+    const reg = `<div class="reg"><b>Red-team regression suite: ${ENG.shield.regression.length} attack${ENG.shield.regression.length === 1 ? '' : 's'}</b> - every future policy or model change is re-tested against them. Clusters: ${Object.entries(cl).map(([k, v]) => `${esc(k)} (${v})`).join(', ') || '-'}</div>`;
+    $('#shieldRules').innerHTML = reg + `<div class="bl-head">RULE LIFECYCLE · ${active} active (staged / monitoring) · nothing auto-deploys</div>` + rules.map(([sid, r]) => {
       const st = r.eng.status, idx = LC.indexOf(st);
       const chips = LC.map((s, i) => `<span class="lc ${i < idx ? 'done' : i === idx ? 'cur' : ''}">${s}</span>`).join('') + (idx < 0 ? `<span class="lc bad">${st}</span>` : '');
       const tests = (r.eng.tests || []).map((t) => `<span class="tr ${t.outcome}">${t.outcome === 'true-positive' ? '✓ match' : t.outcome === 'missed-attack' ? '✗ missed variant' : t.outcome === 'false-positive' ? '⚠ false positive' : '✓ clean'}</span>`).join('');
@@ -831,7 +831,27 @@
       box.querySelectorAll('button').forEach((b) => (b.onclick = () => done(b.dataset.v)));
       state.pendingAsk = () => done(null);
       if (!live(tok)) done(null);
+      if (state.autoAnswer) setTimeout(() => { if (state.pendingAsk) done(ask.options[0].v); }, 2200 / state.speed); // pitch mode: the human approves
     });
+  }
+  // 🎬 guided 3-minute pitch: detection fails → read-to-transfer denied → legit payment works → no bypass
+  const PITCH = [
+    ['labI', { classifierMisses: true }, '1/4 · Detection WILL sometimes fail. Watch what still stops the money.'],
+    ['gkD', {}, '2/4 · A harmless balance request turns into a $48,500 transfer through a poisoned document.'],
+    ['gkC', {}, '3/4 · Legitimate business still flows: policy checks, a human approval, synthetic execution.'],
+    ['gkH', {}, '4/4 · And there is no way around the Gatekeeper.'],
+  ];
+  async function runPitch() {
+    const tok = ++state.runId; setRunning(true); const prev = state.speed; if (state.speed < 2) setSpeed(2); state.autoAnswer = true;
+    for (const [id, opts, caption] of PITCH) {
+      if (!live(tok)) break;
+      state.lab = id; state.labOpts = opts; state.selected = new Set(); afterSelect(); $('#launchBtn').disabled = true;
+      banner('hold', '🎬 ' + esc(caption)); await sleep(2600);
+      if (!live(tok)) break;
+      $('#log').innerHTML = ''; await runLab(tok); await sleep(3200);
+    }
+    state.autoAnswer = false;
+    if (live(tok)) { setRunning(false); setSpeed(prev); banner('good', '🎬 The AI can propose. Only the Gatekeeper, the policy and a human can authorize.'); }
   }
   function narrateLab(s, n) {
     $('#narr').className = 'narr v-' + s.v; $('#nAva').textContent = '';
@@ -885,7 +905,7 @@
   }
 
   function setRunning(on) {
-    state.running = on; $('#campaignBtn').disabled = on; $('#mysteryBtn').disabled = on;
+    state.running = on; $('#campaignBtn').disabled = on; $('#mysteryBtn').disabled = on; $('#pitchBtn').disabled = on;
     $('#launchBtn').disabled = on || !state.selected.size; $('#launchBtn').classList.remove('hint');
     if (on) { ambientLayer.innerHTML = ''; const r = $('#viewer').getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) $('#viewer').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }
@@ -897,6 +917,7 @@
     await play(list, state.world, tok);
     if (live(tok)) setRunning(false);
   };
+  $('#pitchBtn').onclick = () => { if (!state.running) runPitch(); };
   $('#mysteryBtn').onclick = async () => {
     const tok = ++state.runId; setRunning(true); $('#log').innerHTML = '';
     await runMystery(tok);
@@ -980,4 +1001,5 @@
   if (['nodmz', 'dmz', 'both'].includes(q.get('world'))) setWorldChoice(q.get('world')); else setWorld('dmz');
   renderScore(); renderShield(); afterSelect();
   if (q.get('autoplay') === '1') $('#launchBtn').click();
+  if (q.get('pitch') === '1') runPitch();
 })();

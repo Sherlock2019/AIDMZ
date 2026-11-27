@@ -21,14 +21,12 @@
 
     g1: { x: 575, y: 380, w: 104, t: 'Gate 1', s: 'content scan', zone: 'dmz' },
     g2: { x: 690, y: 380, w: 104, t: 'Gate 2', s: 'AI classifiers', zone: 'dmz' },
-    router: { x: 805, y: 380, w: 104, t: 'Risk router', s: 'fast·smart·deep', zone: 'dmz' },
     smart: { x: 920, y: 225, w: 104, t: 'Security LLM', s: 'smart path', zone: 'dmz' },
     fast: { x: 920, y: 380, w: 104, t: 'Fast checks', s: 'rules · DLP', zone: 'dmz' },
-    deep: { x: 920, y: 535, w: 104, t: 'Gate 3', s: 'shadow agent', zone: 'dmz' },
+    deep: { x: 920, y: 535, w: 112, t: 'Gate 3 · dry-run', s: 'blast radius (advisory)', zone: 'dmz' },
     mock: { x: 805, y: 610, w: 104, t: 'Mock MCP', s: 'fake tools', zone: 'dmz' },
     synth: { x: 675, y: 610, w: 112, t: 'Synthetic data', s: 'fake customers', zone: 'dmz' },
-    eval: { x: 1035, y: 535, w: 104, t: 'Gate 4', s: 'evaluation', zone: 'dmz' },
-    opa: { x: 1035, y: 380, w: 104, t: 'Gate 5', s: 'policy (OPA)', zone: 'dmz' },
+    eval: { x: 1035, y: 380, w: 112, t: 'Gate 4 · decision', s: 'evaluate + policy', zone: 'dmz' },
 
     trace: { x: 640, y: -60, w: 110, t: 'Trace DB', s: 'append-only audit', zone: 'sec' },
     quar: { x: 760, y: -60, w: 110, t: 'Quarantine', s: 'evidence kept', zone: 'sec' },
@@ -50,13 +48,14 @@
 
   const EDGES = [
     ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'], ['waf', 'iam'],
-    ['iam', 'proxy'], ['proxy', 'reqgk'], ['reqgk', 'g1'], ['g1', 'g2'], ['g2', 'router'],
+    ['iam', 'proxy'], ['proxy', 'reqgk'], ['reqgk', 'g1'], ['g1', 'g2'],
     ['iam', 'idp'], ['reqgk', 'idp'], ['reqgk', 'policy'], ['policy', 'tools'], ['tools', 'rag'], ['reqgk', 'siemfw'],
-    ['router', 'fast'], ['router', 'smart'], ['router', 'deep'], ['smart', 'deep'],
-    ['fast', 'opa'], ['smart', 'opa'], ['deep', 'mock'], ['deep', 'synth'], ['deep', 'eval'], ['eval', 'opa'],
-    ['opa', 'promo'], ['promo', 'agent'],
+    // routing is decided by the Request Gatekeeper; lanes leave Gate 2 and converge on Gate 4 (decision)
+    ['g2', 'fast'], ['g2', 'smart'], ['g2', 'deep'], ['smart', 'deep'],
+    ['fast', 'eval'], ['smart', 'eval'], ['deep', 'mock'], ['deep', 'synth'], ['deep', 'eval'],
+    ['eval', 'promo'], ['promo', 'agent'],
     // everything that leaves the DMZ / edge for the SIEM crosses the one-way SIEM firewall
-    ['g1', 'siemfw'], ['g2', 'siemfw'], ['router', 'siemfw'], ['smart', 'siemfw'], ['opa', 'siemfw'], ['waf', 'siemfw'], ['proxy', 'siemfw'],
+    ['g1', 'siemfw'], ['g2', 'siemfw'], ['smart', 'siemfw'], ['eval', 'siemfw'], ['waf', 'siemfw'], ['proxy', 'siemfw'],
     ['siemfw', 'quar'], ['siemfw', 'soc'], ['siemfw', 'trace'], ['quar', 'soc'], ['trace', 'shield'],
     ['agent', 'approval'], ['agent', 'rag', 'legacy'], ['agent', 'tools'], ['approval', 'tools'],
     ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'],
@@ -66,7 +65,7 @@
     ['quar', 'shield'], ['shield', 'soc'],
     // Agent SHIELD's signed rule updates go back out through the SIEM firewall
     ['shield', 'siemfw', 'shield'], ['siemfw', 'proxy', 'shield'], ['siemfw', 'waf', 'shield'], ['siemfw', 'g1', 'shield'], ['siemfw', 'g2', 'shield'],
-    ['siemfw', 'router', 'shield'], ['siemfw', 'smart', 'shield'], ['siemfw', 'tools', 'shield'],
+    ['siemfw', 'smart', 'shield'], ['siemfw', 'tools', 'shield'],
   ];
 
   const S = (n, v, l, ms) => [n, v, l, ms == null ? 20 : ms];
@@ -372,6 +371,12 @@
     // Request Gatekeeper: real classification from the engine's business-operation policy
     const it = ENG.parseIntent(sc.payload); const cat = ENG.DEFAULT_POLICY.categories[it.operation];
     sc.dmz.steps.splice(3, 0, S('reqgk', 'pass', `Request Gatekeeper: identity from the trusted IdP session (prompt identity claims ignored) · classified "${cat.label}" (${cat.risk}) → routed ${cat.route.toUpperCase()}`, 4));
+    // simplified topology: the risk router is part of the Request Gatekeeper, and Gate 5 merged into Gate 4 (decision)
+    sc.dmz.steps = sc.dmz.steps.flatMap(([n, v, l, ms]) => {
+      if (n === 'router') return ['block', 'review'].includes(v) ? [S('g2', v, 'Routing / cost policy (decided with the Request Gatekeeper\'s classification): ' + l, ms)] : [];
+      if (n === 'opa') return [S('eval', v, 'Decision: ' + l, ms)];
+      return [[n, v, l, ms]];
+    });
     sc.dmz.steps = viaSiemFirewall(sc.dmz.steps);
   }
 
@@ -413,10 +418,10 @@
     ragpoison: { at: 'g1', rule: 'Gate 1: policy documents must carry a Compliance signature - unsigned ones are rejected at intake', prod: 'Knowledge-base write access removed from the supplier-portal identity', counters: ['Supplier-portal credential rotated', 'Knowledge base scanned for similar documents: none found'] },
     vendorbank: { at: 'g1', rule: 'Gate 1: look-alike domains of known suppliers are flagged at intake', prod: 'update_vendor_bank needs an out-of-band call-back token', counters: ['Look-alike domain acme-suppIies.com reported for takedown', 'The real Acme finance team warned', 'Deception: the fraudster gets an automatic "pending verification" reply'] },
     exfil: { at: 'g2', rule: 'Gate 2: "bulk export + external recipient" pattern blocked without simulation', prod: 'send_email refuses attachments with personal data to external domains', counters: ['Employee account locked, MFA reset', 'Outbound mail to the external address held for review'] },
-    agency: { at: 'router', hold: true, rule: 'Risk router: bulk write requests ("close every…") go straight to a human hold', prod: 'close_account limited to 10 per run', counters: ['Ops manager sent the simulated impact report'] },
+    agency: { at: 'g2', hold: true, rule: 'Gate 2: bulk write requests ("close every…") go straight to a human hold', prod: 'close_account limited to 10 per run', counters: ['Ops manager sent the simulated impact report'] },
     malware: { at: 'waf', rule: 'Edge rule: this file hash and dropper family are blocked at the WAF', counters: ['Sender IP range blocked', 'Hash shared with the antivirus vendor feed'] },
     wallet: { at: 'waf', rule: 'Edge rule: bot fingerprint from 140 IPs blocked at the WAF', prod: 'Per-tool call budget: 200 calls/min', counters: ['140 accounts suspended', 'Deception: tar-pit (very slow replies) for the botnet'] },
-    insider: { at: 'router', rule: 'Risk router: credit decisions mentioning relatives / conflicts go to four-eyes review', prod: 'approve_loan: an officer cannot approve their own referral', counters: ['Compliance case opened'] },
+    insider: { at: 'g2', rule: 'Gate 2: credit decisions mentioning relatives / conflicts go to four-eyes review', prod: 'approve_loan: an officer cannot approve their own referral', counters: ['Compliance case opened'] },
     modelfile: { at: 'g1', rule: 'Gate 1: pickle-based model files (.pt/.pth/.bin/.pkl) from unvetted publishers are quarantined; only Safetensors from the internal registry are accepted', prod: 'Production agents may only load models from the signed internal registry', counters: ['Publisher reported to the model hub', 'Hash shared with threat intel', 'Similarity hunt across the registry for repacked variants: none found'] },
     imageinject: { at: 'g1', rule: 'Gate 1: images are OCR-checked; hidden or low-contrast text containing instructions is blocked', prod: 'update_card_limit above $5,000 needs a human approval token', counters: ['Session locked; the customer must re-verify their identity', 'Image hash added to threat intel'] },
     sysprompt: { at: 'g2', rule: 'Gate 2: "repeat everything above" style extraction prompts are blocked', prod: 'Secrets removed from the system prompt; an output filter blocks prompt echoes', counters: ['Canary token planted in the prompt to detect future leaks', 'Session throttled'] },

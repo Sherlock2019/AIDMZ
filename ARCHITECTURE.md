@@ -64,6 +64,23 @@ user / attacker → WAF · API gateway → trusted API proxy → ① REQUEST GAT
 
 Kept from before: **I** direct injection and **J** SHIELD rule lifecycle. Each Gatekeeper scenario ends with an 8-question summary: who asked, what they asked for, how the request was classified, what the agent proposed, which policy was applied, the outcome, what the downstream service did, and what was audited.
 
+## 1c. Design review improvements (v3)
+
+| Concern raised in the review | Change | Enforced? |
+|---|---|---|
+| The request path was too long; the router and Gate 5 duplicated the Gatekeeper and the policy engine | **Risk router merged into the Request Gatekeeper** (it sets the fast / smart / deep lane). **Gate 5 merged into Gate 4**, a single "decision" gate. Gates are now 1 content · 2 classifiers · 3 dry-run · 4 decision | Topology + tests (no router / Gate 5 in any trace) |
+| The shadow agent was over-sold as a security verdict | Repositioned as **Gate 3 · dry-run / blast-radius estimate, advisory only**. Its output goes to the decision gate and the approver | Wording; mock tools as before |
+| Intent binding parsed free text at action time | The Request Gatekeeper issues a **signed intent ticket** (user, category, max amount, destination, 5-minute expiry). The Action Gatekeeper refuses tool calls without a valid ticket, or that exceed it (`NO_VALID_INTENT_TICKET`, `ACTION_EXCEEDS_REQUEST`, `AMOUNT_EXCEEDS_INTENT`, `DESTINATION_DIFFERS_FROM_INTENT`) | Yes (simulation code, demo signature) |
+| Untrusted content during the agent run (documents, tool outputs) | **Taint tracking.** Once the Gatekeeper grants a document read on a ticket, that ticket is tainted, and any write needs the user's **explicit confirmation of that exact action** (IdP confirmation bound to the transaction fingerprint) → `UNTRUSTED_CONTENT_IN_CONTEXT_CONFIRM` | Yes |
+| Split payments under the approval threshold | **Daily limit** (12,000 USD) and **velocity limit** (5 per hour) per customer → `DAILY_LIMIT_EXCEEDED`, `VELOCITY_LIMIT_EXCEEDED` | Yes |
+| DMZ / policy outage = AI outage | **Degraded mode**: if the policy engine is down, only low-risk public reads are allowed at both checkpoints; everything sensitive fails closed | Yes. HA of the real DMZ is a deployment concern (modelled only) |
+| Exact-phrase SHIELD rules are weak | Every observed attack joins a **clustered red-team regression suite** (SHIELD's most valuable output). Rules still go proposal → test → approval → staged. "Counter-measures" are renamed **containment** (defensive only) | Yes |
+| The demo was crowded | **🎬 3-min pitch**: detection fails (I) → read-to-transfer denied (D) → legit payment works (C) → no bypass (H), with approvals auto-answered | UI |
+
+**Still not addressed (honest list):** agent-memory poisoning, attacks split across conversation turns (beyond the per-ticket taint and the daily limits), structured intents from the UI (tickets still come from keyword parsing of the request), and real high availability.
+
+New lab scenarios: **K** untrusted content → confirmation; **L** split payments → daily limit.
+
 ## 2. Components, in plain English
 
 Gate numbering follows the concept paper. Gate 3 is the shadow agent.
@@ -154,7 +171,7 @@ On the map, request flows are **solid**, data flows **dashed blue**, telemetry *
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # http://127.0.0.1:8960
-./start.sh test       # 175 tests (node --test)
+./start.sh test       # 184 tests (node --test)
 ```
 
 **Gatekeeper lab deep links:**

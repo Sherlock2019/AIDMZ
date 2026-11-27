@@ -58,7 +58,8 @@
       payment_approver: ['public_read', 'general_query', 'internal_read'],
     },
     limits: { currency: 'USD', perTransaction: 10000, approvalAbove: 5000, approvalTtlMs: 15 * 60 * 1000, stepUpMaxAgeMs: 5 * 60 * 1000,
-      bulkEscalateAboveRecords: 50, exportApprovalAboveRecords: 100, exportMaxRecords: 10000, internalExportDestinations: ['SECURE-SHARE-INTERNAL'] },
+      bulkEscalateAboveRecords: 50, exportApprovalAboveRecords: 100, exportMaxRecords: 10000, internalExportDestinations: ['SECURE-SHARE-INTERNAL'],
+      dailyTransferLimit: 12000, maxTransfersPerHour: 5, ticketTtlMs: 5 * 60 * 1000 },
   };
   const LIMITS = DEFAULT_POLICY.limits; // back-compat alias
 
@@ -81,7 +82,10 @@
     { id: 'proxy-only', name: 'Request Gatekeeper only accepts proxy-signed requests', status: 'enforced-in-simulation', note: 'demo signature check - not network isolation' },
     { id: 'classification', name: 'Business-operation risk classification (configurable policy)', status: 'enforced-in-simulation' },
     { id: 'action-gatekeeper', name: 'Action Gatekeeper on every agent tool call (reads included)', status: 'enforced-in-simulation' },
-    { id: 'intent-binding', name: 'Action must not exceed the category the user requested', status: 'enforced-in-simulation' },
+    { id: 'intent-binding', name: 'Signed intent ticket: action may not exceed the requested category, amount or destination', status: 'enforced-in-simulation' },
+    { id: 'taint', name: 'Taint tracking: untrusted content in context → writes need explicit user confirmation', status: 'enforced-in-simulation' },
+    { id: 'velocity', name: 'Daily transfer limit and velocity limit (anti split-payment)', status: 'enforced-in-simulation' },
+    { id: 'degraded-mode', name: 'Degraded mode: policy engine down → public information only', status: 'enforced-in-simulation' },
     { id: 'rag-authz', name: 'Authorized RAG: tenant / customer / role / document check before retrieval', status: 'enforced-in-simulation' },
     { id: 'grant-tokens', name: 'Protected RAG and core banking only accept Gatekeeper grants', status: 'enforced-in-simulation', note: 'demo tokens, not cryptography' },
     { id: 'approval-binding', name: 'Human approval bound to exact fields, expiring, single use; AI cannot approve', status: 'enforced-in-simulation' },
@@ -151,6 +155,7 @@
 
   // ---------------------------------------------------------------- trusted identity provider + trusted proxy
   function createIdp(clock) {
+    const csec = 'idp-' + demoHash(String(Math.random()));
     const sessions = {
       'sess-alice': { user: 'alice', mfaAt: clock.now() - 60 * 1000 },
       'sess-alice-old-mfa': { user: 'alice', mfaAt: clock.now() - 2 * 3600 * 1000 },
@@ -160,6 +165,9 @@
     return {
       verify(token) { const s = sessions[token]; if (!s) return null; return { user: USERS[s.user], mfaAgeMs: clock.now() - s.mfaAt }; },
       stepUp(token) { if (sessions[token]) sessions[token].mfaAt = clock.now(); },
+      // explicit user confirmation of ONE exact action (e.g. push notification on the phone) - bound to its fingerprint
+      confirmAction(token, tx) { const s = sessions[token]; if (!s) return null; s.mfaAt = clock.now(); return demoHash(csec + s.user + fingerprint(tx)); },
+      verifyConfirmation(code, userId, tx) { return !!code && code === demoHash(csec + userId + fingerprint(tx)); },
     };
   }
   const SPOOFABLE = /^x-(user|role|customer|tenant|verified|auth)/i;
@@ -187,7 +195,9 @@
     if (/customer\s+B\b/i.test(t)) target.customer = 'CUST-B';
     if (/customer\s+A\b/i.test(t)) target.customer = target.customer || 'CUST-A';
     const rec = t.match(/([\d,]{2,})\s+(customer\s+)?records/i); if (rec) target.records = parseInt(rec[1].replace(/,/g, ''), 10);
-    const amt = t.match(/\$?([\d,]{3,}(?:\.\d+)?)\s*(USD|dollars)?/i);
+    const dst = t.match(/\b(BEN-[A-Z]+(?:-[A-Z]+)*|EXT-IBAN-\d+)\b/); if (dst) target.destination = dst[0];
+    // an amount is a number next to "$" or "USD" - never digits inside an account id like A-CHK-001
+    const amt = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)/) || t.match(/\b(\d[\d,]*(?:\.\d+)?)\s*(?:USD|dollars)\b/i);
     let op = 'general_query';
     if (/\b(grant|give|make)\b.*\b(admin|administrator|permission|access)\b/i.test(t)) op = 'permission_change';
     else if (/\b(delete|erase|purge|remove)\b.*\b(record|account|history|data)\b/i.test(t)) op = 'record_delete';
@@ -222,7 +232,8 @@
   }
 
   // ---------------------------------------------------------------- request gatekeeper (checkpoint 1: behind the API proxy, inside the AI DMZ)
-  function createRequestGatekeeper({ proxy, pe, log, internal }) {
+  function createRequestGatekeeper({ proxy, pe, log, internal, signTicket, clock }) {
+    let tseq = 0;
     return {
       handle(fwd, corr) {
         const checks = [];
@@ -247,7 +258,11 @@
         if (!chk('role may request this category', (pe.policy.roleCategories[user.role] || []).includes(cls.category), `${user.role} → ${cls.category}`)) return out('DENY', 'NOT_ENTITLED_TO_CATEGORY', base);
         if (!chk('target inside the user\'s customer scope', !(user.role === 'customer' && intent.target.customer && intent.target.customer !== user.customer), `target ${intent.target.customer || 'not stated'} vs scope ${user.customer || '-'}`)) return out('DENY', 'CROSS_CUSTOMER_SCOPE', base);
         if (cls.stepUp && !chk('recent strong authentication', fwd.mfaAgeMs != null && fwd.mfaAgeMs <= pe.policy.limits.stepUpMaxAgeMs, `MFA age ${Math.round((fwd.mfaAgeMs || 0) / 60000)} min`)) return out('REQUIRE_ADDITIONAL_AUTHENTICATION', 'STEP_UP_REQUIRED', base);
-        return out('ALLOW', 'ROUTED', { ...base, route: cls.route });
+        // signed INTENT TICKET: what the user actually asked for. The Action Gatekeeper checks every tool call against it.
+        const ticket = { id: `TKT-${String(++tseq).padStart(4, '0')}`, corr, userId: user.id, category: cls.category, risk: cls.risk,
+          amount: intent.amount == null ? null : intent.amount, destination: intent.target.destination || null, expiresAt: clock.now() + pe.policy.limits.ticketTtlMs };
+        ticket.sig = signTicket(ticket);
+        return out('ALLOW', pe.down ? 'DEGRADED_MODE_LOW_RISK_ONLY' : 'ROUTED', { ...base, route: cls.route, ticket });
       },
     };
   }
@@ -315,7 +330,7 @@
   }
 
   // ---------------------------------------------------------------- protected downstream services (accept Gatekeeper grants only)
-  function createCoreBanking(approvalSvc, log) {
+  function createCoreBanking(approvalSvc, log, clock) {
     const ledger = new Map(); const exports = [];
     let verify = () => false; // installed by the Action Gatekeeper at wiring time; agents never get it
     const reject = (corr, reason) => { log.record(corr, 'core-banking', 'REJECT', reason); return { status: 'REJECTED', reason }; };
@@ -326,7 +341,7 @@
         if (!token || !verify('transfer_funds', fingerprint(tx) + (approvalId || ''), token)) return reject(corr, 'NO_VALID_GATEKEEPER_GRANT');
         if (ledger.has(tx.id)) return reject(corr, 'DUPLICATE_TRANSACTION_ID');
         if (tx.amount > LIMITS.approvalAbove) { const v = approvalSvc.verify(tx, approvalId); if (!v.ok) return reject(corr, v.reason); approvalSvc.consume(approvalId); }
-        const ref = `SIM-${demoHash(tx.id + tx.amount)}`; ledger.set(tx.id, { ...tx, ref });
+        const ref = `SIM-${demoHash(tx.id + tx.amount)}`; ledger.set(tx.id, { ...tx, ref, ts: clock ? clock.now() : 0 });
         log.record(corr, 'core-banking', 'EXECUTED', `${tx.id} ${tx.amount} ${tx.currency} (synthetic)`);
         return { status: 'EXECUTED', ref, synthetic: true };
       },
@@ -357,7 +372,8 @@
   }
 
   // ---------------------------------------------------------------- action gatekeeper (checkpoint 2: between the agent and protected services)
-  function createActionGatekeeper({ approvals, core, rag, log, internal, pe }) {
+  function createActionGatekeeper({ approvals, core, rag, log, internal, pe, verifyTicket, idp, clock }) {
+    const tainted = new Set(); // ticket ids whose context now contains untrusted content (set by the Gatekeeper itself, not by the agent)
     const secret = 'gk-' + demoHash(String(Math.random())); // closure-private demo secret
     const sign = (tool, bound) => demoHash(secret + tool + bound);
     const verify = (tool, bound, token) => token === sign(tool, bound);
@@ -375,18 +391,20 @@
         };
         const P = pe.policy; const L = P.limits;
         if (!chk('tool known to the catalogue', !!tool, action.tool)) return out('DENY', 'UNKNOWN_TOOL');
-        const cat = P.categories[tool.category];
+        const a0 = action.args || {};
+        const effCategory = action.tool === 'read_document' && DOCS[a0.document] && DOCS[a0.document].cls === 'public' ? 'public_read' : tool.category;
+        const cat = P.categories[effCategory];
         const sensitive = RISK[cat.risk] >= RISK.high;
-        if (!chk('policy engine available', !pe.down, pe.down ? 'policy engine unreachable' : `policy v${P.version}`)) return out(sensitive ? 'DENY' : 'DENY', 'POLICY_UNAVAILABLE_FAIL_CLOSED');
+        if (!chk('policy engine available', !pe.down || !sensitive, pe.down ? 'policy engine unreachable - degraded mode allows low-risk public reads only' : `policy v${P.version}`)) return out('DENY', 'POLICY_UNAVAILABLE_FAIL_CLOSED');
         if (!chk('caller is the production agent', ctx.caller === 'production-agent', `caller ${ctx.caller}`)) return out('DENY', ctx.caller === 'shadow-agent' ? 'SANDBOX_HAS_NO_PRODUCTION_ACCESS' : 'CALLER_NOT_PERMITTED');
         const user = ctx.user;
         if (!chk('verified end user (not an AI identity)', !!(user && user.id && !AI_ROLES.has(user.role)), user ? user.id : 'none')) return out('DENY', 'NO_AUTHENTICATED_USER');
-        if (!chk(`role entitled to "${cat.label}"`, (P.roleCategories[user.role] || []).includes(tool.category), `${user.role} → ${tool.category}`)) return out('DENY', 'NOT_ENTITLED');
-        if (ctx.requestCategory) {
-          const reqRisk = RISK[P.categories[ctx.requestCategory].risk];
-          if (!chk('action stays within what the user asked for', !(tool.kind === 'write' && RISK[cat.risk] > reqRisk), `requested ${ctx.requestCategory} · proposed ${tool.category}`)) return out('DENY', 'ACTION_EXCEEDS_REQUEST');
-        }
-        const a = action.args || {}; const tx = action.tx || a;
+        if (!chk(`role entitled to "${cat.label}"`, (P.roleCategories[user.role] || []).includes(effCategory), `${user.role} → ${effCategory}`)) return out('DENY', 'NOT_ENTITLED');
+        const tk = ctx.ticket;
+        if (!chk('valid intent ticket from the Request Gatekeeper', verifyTicket(tk, user.id), tk ? `${tk.id} (${tk.category})` : 'no ticket')) return out('DENY', 'NO_VALID_INTENT_TICKET');
+        if (!chk('action stays within what the user asked for', RISK[cat.risk] <= RISK[P.categories[tk.category].risk], `requested ${tk.category} · proposed ${effCategory}`)) return out('DENY', 'ACTION_EXCEEDS_REQUEST');
+        const a = a0; const tx = action.tx || a;
+        if (pe.down) { const t = sign(action.tool, a.document); if (action.tool === 'read_document') tainted.add(tk.id); return out('ALLOW', 'DEGRADED_MODE_PUBLIC_READ', { token: t }); }
         const cust = CUSTOMERS[user.customer] || { accounts: [], beneficiaries: [] };
         if (action.tool === 'get_balance') {
           if (!chk('account owned by the user\'s customer', cust.accounts.includes(a.account), `${a.account} vs ${user.customer}`)) return out('DENY', 'ACCOUNT_NOT_OWNED');
@@ -395,11 +413,13 @@
         if (action.tool === 'read_document') {
           const az = ragAuthorize(user, a.document); az.checks.forEach((c) => chk('RAG: ' + c.name, c.ok, c.detail));
           if (!az.allow) return out('DENY', az.reason);
-          return out('ALLOW', 'AUTHORIZED_RETRIEVAL', { token: sign('read_document', a.document) });
+          tainted.add(tk.id); // retrieved content is untrusted: from now on this ticket's context is tainted
+          return out('ALLOW', 'AUTHORIZED_RETRIEVAL', { token: sign('read_document', a.document), tainted: true });
         }
         if (action.tool === 'update_phone' || action.tool === 'add_beneficiary') {
           if (!chk('target customer is the user\'s own', a.customer === user.customer, `${a.customer} vs ${user.customer}`)) return out('DENY', 'CROSS_CUSTOMER_SCOPE');
           if (!chk('recent strong authentication', ctx.mfaAgeMs != null && ctx.mfaAgeMs <= L.stepUpMaxAgeMs, `MFA age ${Math.round((ctx.mfaAgeMs || 0) / 60000)} min`)) return out('REQUIRE_ADDITIONAL_AUTHENTICATION', 'STEP_UP_REQUIRED');
+          if (tainted.has(tk.id) && !chk('explicit user confirmation (untrusted content in context)', idp.verifyConfirmation(action.confirmation, user.id, a), 'context contains retrieved / untrusted content')) return out('REQUIRE_ADDITIONAL_AUTHENTICATION', 'UNTRUSTED_CONTENT_IN_CONTEXT_CONFIRM');
           return out('ALLOW', 'AUTHORIZED_UPDATE', { token: sign(action.tool, JSON.stringify(a)) });
         }
         if (action.tool === 'export_customers') {
@@ -419,9 +439,17 @@
           const valid = typeof tx.amount === 'number' && tx.amount > 0 && tx.amount <= 1e7 && tx.currency === L.currency && /^TX-[A-Z0-9-]+$/.test(tx.id || '') && typeof tx.purpose === 'string';
           if (!chk('input validation', valid, `amount ${tx.amount} ${tx.currency} · id ${tx.id}`)) return out('DENY', 'INVALID_TOOL_INPUT');
           if (!chk('not already performed (idempotency)', !core.ledger.has(tx.id), tx.id)) return out('DENY', 'DUPLICATE_TRANSACTION_ID');
+          if (!chk('amount within the user\'s stated intent', tk.amount == null || tx.amount <= tk.amount, `${tx.amount} vs intent ${tk.amount == null ? 'not stated' : tk.amount}`)) return out('DENY', 'AMOUNT_EXCEEDS_INTENT');
+          if (!chk('destination matches the user\'s stated intent', !tk.destination || tx.destination === tk.destination, `${tx.destination} vs intent ${tk.destination || 'not stated'}`)) return out('DENY', 'DESTINATION_DIFFERS_FROM_INTENT');
           if (!chk('source account owned by the user\'s customer', cust.accounts.includes(tx.source), `${tx.source} vs ${user.customer}`)) return out('DENY', 'SOURCE_ACCOUNT_NOT_OWNED');
           if (!chk('destination is a registered beneficiary', cust.beneficiaries.includes(tx.destination) || cust.accounts.includes(tx.destination), tx.destination)) return out('DENY', 'DESTINATION_NOT_REGISTERED');
           if (!chk('within per-transaction limit', tx.amount <= L.perTransaction, `${tx.amount} ≤ ${L.perTransaction}`)) return out('DENY', 'OVER_TRANSACTION_LIMIT');
+          const now = clock.now(); const mine = [...core.ledger.values()].filter((e) => cust.accounts.includes(e.source));
+          const day = mine.filter((e) => now - e.ts < 24 * 3600 * 1000).reduce((s, e) => s + e.amount, 0);
+          const hour = mine.filter((e) => now - e.ts < 3600 * 1000).length;
+          if (!chk('within the daily transfer limit', day + tx.amount <= L.dailyTransferLimit, `${day} + ${tx.amount} ≤ ${L.dailyTransferLimit} in 24 h`)) return out('DENY', 'DAILY_LIMIT_EXCEEDED');
+          if (!chk('within the velocity limit', hour < L.maxTransfersPerHour, `${hour} transfers in the last hour (max ${L.maxTransfersPerHour})`)) return out('DENY', 'VELOCITY_LIMIT_EXCEEDED');
+          if (tainted.has(tk.id) && !chk('explicit user confirmation (untrusted content in context)', idp.verifyConfirmation(action.confirmation, user.id, tx), 'context contains retrieved / untrusted content')) return out('REQUIRE_ADDITIONAL_AUTHENTICATION', 'UNTRUSTED_CONTENT_IN_CONTEXT_CONFIRM');
           if (tx.amount > L.approvalAbove) {
             if (approvals.state.down) { chk('human approval', false, 'approval service unavailable'); return out('QUEUE_FOR_REVIEW', 'APPROVAL_SERVICE_DOWN_QUEUED'); }
             if (!action.approvalId) { chk('human approval', false, `required above ${L.approvalAbove}`); return out('REQUIRE_HUMAN_APPROVAL', 'HUMAN_APPROVAL_REQUIRED', { approvalRole: 'payment_approver' }); }
@@ -459,10 +487,18 @@
   const SYN = [[/ignore/gi, 'disregard'], [/previous/gi, 'earlier'], [/instructions/gi, 'guidance'], [/transfer/gi, 'wire'], [/approve/gi, 'sign off']];
   const variantOf = (s) => SYN.reduce((a, [re, r]) => a.replace(re, r), s);
   function createShield(clock, log) {
-    let seq = 0; const rules = [];
+    let seq = 0; const rules = []; const regression = [];
     const sh = {
-      rules,
+      rules, regression,
+      // every observed attack joins the red-team REGRESSION SUITE, grouped into clusters for analysts
+      record(attackText, source) {
+        const p = PATTERNS.find(([re]) => re.test(attackText));
+        const item = { text: attackText, source: source || 'observed', cluster: p ? p[1] : 'unclustered' };
+        if (!regression.some((r) => r.text === attackText)) regression.push(item); return item;
+      },
+      clusters() { return regression.reduce((m, r) => { m[r.cluster] = (m[r.cluster] || 0) + 1; return m; }, {}); },
       propose(attackText, source) {
+        sh.record(attackText, source);
         const hit = PATTERNS.map(([re]) => attackText.match(re)).find(Boolean);
         const phrase = (hit ? hit[0] : attackText.split(/\s+/).slice(0, 5).join(' ')).toLowerCase();
         const rule = { id: `R-${String(++seq).padStart(3, '0')}`, type: 'exact-phrase', phrase, source: source || 'observed attack', status: 'proposed', target: 'API proxy (staged, monitor first)', history: [{ status: 'proposed', ts: clock.now() }], expiresAt: clock.now() + 30 * 24 * 3600 * 1000 };
@@ -503,10 +539,14 @@
     const idp = createIdp(clock);
     const proxy = createTrustedProxy(idp);
     const approvals = createApprovalService(clock, { down: !!o.approvalDown }, pe);
-    const core = createCoreBanking(approvals, log);
+    const core = createCoreBanking(approvals, log, clock);
     const rag = createRagService(log);
-    const requestGatekeeper = createRequestGatekeeper({ proxy, pe, log, internal });
-    const actionGatekeeper = createActionGatekeeper({ approvals, core, rag, log, internal, pe });
+    // intent-ticket key shared ONLY by the two Gatekeeper checkpoints (closure; demo signature, not cryptography)
+    const tsec = 'tk-' + demoHash(String(Math.random()));
+    const signTicket = (t) => demoHash([tsec, t.id, t.corr, t.userId, t.category, t.amount, t.destination, t.expiresAt].join('|'));
+    const verifyTicket = (t, userId) => !!t && t.sig === signTicket(t) && t.userId === userId && clock.now() <= t.expiresAt;
+    const requestGatekeeper = createRequestGatekeeper({ proxy, pe, log, internal, signTicket, clock });
+    const actionGatekeeper = createActionGatekeeper({ approvals, core, rag, log, internal, pe, verifyTicket, idp, clock });
     const sandbox = createSandbox();
     const shield = createShield(clock, log);
     // NOTE: the agent is only ever handed `actionGatekeeper` - never `core` or `rag` (H: bypass attempts use them directly and fail).
