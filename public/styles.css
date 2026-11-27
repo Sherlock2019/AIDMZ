@@ -336,6 +336,7 @@ svg.w-dmz .edge.bypass { opacity: 0; }
 .sh-head b { font: 800 12px var(--mono); letter-spacing: .1em; color: #c99400; }
 .sh-ver { font: 700 11px var(--mono); padding: 1px 7px; border: 1px solid #c99400; border-radius: 10px; color: #c99400; }
 .sh-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.tracedot { fill: #7aa116; stroke: #fff; stroke-width: 1; }
 .bl-head { font: 800 11px var(--sans); letter-spacing: .04em; color: #fff; background: #b42318; border-radius: 6px; padding: 4px 8px; margin: 4px 0; }
 .rule { border-top: 1px solid var(--line); padding: 5px 0; font-size: 11.5px; animation: fadein .4s; }
 .rule .rh { display: flex; gap: 8px; font: 10px var(--mono); color: var(--muted); }

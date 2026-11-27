@@ -32,13 +32,18 @@ for (const sc of SCENARIOS) {
   });
   if (sc.group === 'attack') test(`${sc.id}: Agent SHIELD learns and the replay is blocked earlier`, () => {
     assert.ok(SHIELD[sc.id], 'every attack needs a SHIELD entry');
-    assert.ok(NODES[SHIELD[sc.id].at] && EDGES.some(([a, b]) => [a, b].sort().join('~') === ['shield', SHIELD[sc.id].at].sort().join('~')), 'SHIELD must reach the gate it upgrades');
+    assert.ok(NODES[SHIELD[sc.id].at] && edges.has(['siemfw', SHIELD[sc.id].at].sort().join('~')) && edges.has('shield~siemfw'), 'SHIELD must reach the gate it upgrades (through the SIEM firewall)');
     const ls = learnedSteps(sc, 'R-001');
     let cur = sc.source;
     for (const [node] of ls) { if (node !== cur) assert.ok(edges.has([cur, node].sort().join('~')), `no edge ${cur} → ${node}`); cur = node; }
     assert.ok(!ls.some(([n]) => prod(n)), 'replay must never reach production');
     const ms = (st) => st.reduce((n, s) => n + s[3], 0);
     assert.ok(ms(ls) < ms(sc.dmz.steps) || ls.length <= sc.dmz.steps.length, 'learned path must be shorter or faster');
+  });
+  test(`${sc.id}: the SIEM is only entered through the SIEM firewall`, () => {
+    const SEC = ['quar', 'soc', 'shield', 'trace'];
+    const st = sc.dmz.steps.map(([n]) => n);
+    st.forEach((n, i) => { if (i && SEC.includes(n) && !SEC.includes(st[i - 1])) assert.strictEqual(st[i - 1], 'siemfw', `${st[i - 1]} → ${n} bypasses the SIEM firewall`); });
   });
   test(`${sc.id}: world rules hold`, () => {
     const no = sc.noDmz.steps, dm = sc.dmz.steps;

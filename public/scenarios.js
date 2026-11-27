@@ -26,9 +26,11 @@
     eval: { x: 1035, y: 535, w: 104, t: 'Gate 4', s: 'evaluation', zone: 'dmz' },
     opa: { x: 1035, y: 380, w: 104, t: 'Gate 5', s: 'policy (OPA)', zone: 'dmz' },
 
-    quar: { x: 760, y: 58, w: 110, t: 'Quarantine', s: 'evidence kept', zone: 'sec' },
-    shield: { x: 885, y: 58, w: 120, t: 'Agent SHIELD', s: 'learns · blacklists', zone: 'sec' },
-    soc: { x: 1005, y: 58, w: 100, t: 'SOC team', s: 'alert · review', zone: 'sec' },
+    trace: { x: 640, y: -60, w: 110, t: 'Trace DB', s: 'append-only audit', zone: 'sec' },
+    quar: { x: 760, y: -60, w: 110, t: 'Quarantine', s: 'evidence kept', zone: 'sec' },
+    shield: { x: 885, y: -60, w: 120, t: 'Agent SHIELD', s: 'learns · blacklists', zone: 'sec' },
+    soc: { x: 1005, y: -60, w: 100, t: 'SOC team', s: 'alert · review', zone: 'sec' },
+    siemfw: { x: 820, y: 75, w: 170, t: 'SIEM firewall', s: 'one-way · logs only', zone: 'sec', compact: true },
 
     promo: { x: 1153, y: 380, w: 92, t: 'Promotion', s: 'mTLS · signed', zone: 'gw' },
 
@@ -47,12 +49,16 @@
     ['router', 'fast'], ['router', 'smart'], ['router', 'deep'], ['smart', 'deep'],
     ['fast', 'opa'], ['smart', 'opa'], ['deep', 'mock'], ['deep', 'synth'], ['deep', 'eval'], ['eval', 'opa'],
     ['opa', 'promo'], ['promo', 'agent'],
-    ['g1', 'quar'], ['g2', 'quar'], ['router', 'quar'], ['smart', 'quar'], ['opa', 'quar'], ['quar', 'soc'], ['opa', 'soc'],
+    // everything that leaves the DMZ / edge for the SIEM crosses the one-way SIEM firewall
+    ['g1', 'siemfw'], ['g2', 'siemfw'], ['router', 'siemfw'], ['smart', 'siemfw'], ['opa', 'siemfw'], ['waf', 'siemfw'], ['proxy', 'siemfw'],
+    ['siemfw', 'quar'], ['siemfw', 'soc'], ['siemfw', 'trace'], ['quar', 'soc'], ['trace', 'shield'],
     ['agent', 'approval'], ['agent', 'rag'], ['agent', 'tools'], ['approval', 'tools'],
     ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'],
     ['proxy', 'agent', 'bypass'],
-    ['waf', 'quar'], ['proxy', 'quar'], ['quar', 'shield'], ['shield', 'soc'],
-    ['shield', 'proxy', 'shield'], ['shield', 'waf', 'shield'], ['shield', 'g1', 'shield'], ['shield', 'g2', 'shield'], ['shield', 'router', 'shield'], ['shield', 'tools', 'shield'],
+    ['quar', 'shield'], ['shield', 'soc'],
+    // Agent SHIELD's signed rule updates go back out through the SIEM firewall
+    ['shield', 'siemfw', 'shield'], ['siemfw', 'proxy', 'shield'], ['siemfw', 'waf', 'shield'], ['siemfw', 'g1', 'shield'], ['siemfw', 'g2', 'shield'],
+    ['siemfw', 'router', 'shield'], ['siemfw', 'smart', 'shield'], ['siemfw', 'tools', 'shield'],
   ];
 
   const S = (n, v, l, ms) => [n, v, l, ms == null ? 20 : ms];
@@ -341,9 +347,21 @@
 
   // The bank's backend API proxy sits after Auth & roles: it forwards every AI request into the AI DMZ,
   // or - without a DMZ - straight to the production agent.
+  // The SIEM (quarantine, trace DB, Agent SHIELD, SOC) is siloed from the DMZ behind a one-way firewall:
+  // every hop from the DMZ / edge into the SIEM crosses it.
+  const SEC = new Set(['quar', 'soc', 'shield', 'trace']);
+  function viaSiemFirewall(steps) {
+    const out = []; let prev = null;
+    for (const st of steps) {
+      if (prev && SEC.has(st[0]) && !SEC.has(prev) && prev !== 'siemfw') out.push(S('siemfw', 'pass', 'SIEM firewall (one-way): evidence and alerts go up; nothing in the SIEM can be reached from the DMZ', 2));
+      out.push(st); prev = st[0];
+    }
+    return out;
+  }
   for (const sc of SCENARIOS) {
     sc.noDmz.steps.splice(2, 0, S('proxy', 'go', 'Backend API proxy forwards the AI request straight to the production agent', 3));
     sc.dmz.steps.splice(2, 0, S('proxy', 'pass', 'Backend API proxy: not on the blacklist → routed into the AI DMZ (it has no direct path to the agent)', 3));
+    sc.dmz.steps = viaSiemFirewall(sc.dmz.steps);
   }
 
   /* Plain-language explanation of each request: what it is, the goal, how the AI DMZ handles it. */
@@ -403,10 +421,10 @@
     // Agent SHIELD put this attack type on the API proxy's blacklist: it is stopped on sight,
     // before it reaches the DMZ gates (the gate rule and production hardening stay as a second line).
     const [waf, iam] = sc.dmz.steps;
-    return [waf, iam,
+    return viaSiemFirewall([waf, iam,
       S('proxy', 'block', `BLACKLISTED attack type (${ruleId || 'SHIELD rule'}) - fingerprint matches the last attack: stopped on sight`, 4),
       S('quar', 'block', 'Evidence kept', 5),
-      S('soc', 'review', 'SOC informed: blacklisted attack replayed and blocked automatically', 5)];
+      S('soc', 'review', 'SOC informed: blacklisted attack replayed and blocked automatically', 5)]);
   }
 
   const api = { NODES, EDGES, SCENARIOS, SHIELD, learnedSteps };

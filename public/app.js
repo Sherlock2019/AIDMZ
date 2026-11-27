@@ -56,12 +56,12 @@
     waf: ['firewall', 'network'], iam: ['key', 'identity'], proxy: ['proxy', 'network'],
     g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
     deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
-    quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], promo: ['swap', 'network'],
+    quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], trace: ['db', 'storage'], siemfw: ['firewall', 'mgmt'], promo: ['swap', 'network'],
     agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['tools', 'identity'],
     core: ['bank', 'temenos'], db: ['db', 'temenos'],
   };
   // anchor = centre of the icon tile (edges and packets attach there)
-  const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.y - 14 }]));
+  const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.compact ? n.y : n.y - 14 }]));
   PT.unknown = { x: 80, y: 279 }; // where a mystery request appears (sender hidden)
 
   // ---- infographic look: gradients for icon tiles, arrowheads, numbered panels ----
@@ -86,7 +86,7 @@
   }
   zone('net', 10, 148, 140, 515, 'INTERNET', 'user', '', 1);
   zone('edge', 160, 290, 340, 170, 'EDGE SECURITY · API PROXY', 'firewall', '', 2);
-  zone('sec', 550, -32, 515, 136, 'SECURITY OPS · SIEM', 'alert', '', 4);
+  zone('sec', 550, -150, 515, 182, 'SECURITY OPS · SIEM · isolated from the DMZ', 'alert', '', 4);
   zone('dmz', 512, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
   const prodZone = zone('prod', 1202, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
   zone('temenos', 1448, 118, 164, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
@@ -111,7 +111,10 @@
     const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') }, edgeLayer);
     // stop each arrow at the edge of the node cards so the arrowheads stay visible
     const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
-    const exit = (id, dx, dy) => { const hw = NODES[id].w / 2 + 3; return Math.min(dx ? hw / Math.abs(dx) : 1e9, dy > 0 ? 61 / dy : dy < 0 ? 31 / -dy : 1e9); };
+    const exit = (id, dx, dy) => {
+      const n = NODES[id], hw = n.w / 2 + 3, dn = n.compact ? 29 : 61, up = n.compact ? 29 : 31;
+      return Math.min(dx ? hw / Math.abs(dx) : 1e9, dy > 0 ? dn / dy : dy < 0 ? up / -dy : 1e9);
+    };
     const s = Math.min(exit(a, ux, uy), L / 2 - 4), e2 = Math.min(exit(b, -ux, -uy), L / 2 - 4);
     el('line', { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 }, g);
     edgeEls[ekey(a, b)] = g;
@@ -128,6 +131,16 @@
     const n = NODES[id];
     const [icon, cat] = NODE_STYLE[id] || ['gear', 'general'];
     const g = el('g', { class: `node z-${n.zone} cat-${cat}`, transform: `translate(${n.x},${n.y})` });
+    if (n.compact) { // slim horizontal card (used for the SIEM firewall between the DMZ and the SIEM)
+      el('rect', { class: 'box', x: -n.w / 2, y: -25, width: n.w, height: 50, rx: 12 }, g);
+      el('rect', { class: 'ring', x: -n.w / 2 + 6, y: -20, width: 40, height: 40, rx: 10 }, g);
+      el('rect', { class: 'tile', x: -n.w / 2 + 8, y: -18, width: 36, height: 36, rx: 9, style: `fill:url(#g-${cat})` }, g);
+      const ic2 = el('g', { class: 'ico', transform: `translate(${-n.w / 2 + 14},-12) scale(1)` }, g); ic2.innerHTML = ICONS[icon];
+      txt(g, -n.w / 2 + 52, -2, 'tt', n.t, 'start');
+      txt(g, -n.w / 2 + 52, 13, 'ss', n.s, 'start');
+      nodeEls[id] = { g, vt: txt(g, 0, -30, 'vt', '') };
+      continue;
+    }
     el('rect', { class: 'box', x: -n.w / 2, y: -42, width: n.w, height: 86, rx: 12 }, g);
     el('rect', { class: 'ring', x: -23, y: -37, width: 46, height: 46, rx: 11 }, g);
     el('rect', { class: 'tile', x: -21, y: -35, width: 42, height: 42, rx: 10, style: `fill:url(#g-${cat})` }, g);
@@ -164,6 +177,7 @@
     if (id === 'attacker' && v === 'harm') return 'DATA RECEIVED';
     if (id === 'waf' && v === 'go') return 'PASSED';
     if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
+    if (id === 'siemfw') return 'ONE-WAY ✓';
     if (id === 'proxy') return v === 'block' ? 'BLACKLISTED' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
     if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
@@ -275,6 +289,23 @@
   }
   setInterval(ambientDot, 380);
 
+  // ---------- trace writes: every DMZ / edge verdict is logged in the Trace DB (via the SIEM firewall) ----------
+  let traceCount = 0;
+  function traceDot(from) {
+    const pts = [PT[from], PT.siemfw, PT.trace];
+    const c = el('circle', { class: 'tracedot', r: 3.2 }, fx);
+    const seg = [Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)];
+    const total = seg[0] + seg[1], dur = 900 / state.speed, t0 = performance.now();
+    const f = (now) => {
+      let d = Math.min(1, (now - t0) / dur) * total; const i = d > seg[0] ? 1 : 0; if (i) d -= seg[0];
+      const a = pts[i], b = pts[i + 1], k = d / seg[i];
+      c.setAttribute('cx', a.x + (b.x - a.x) * k); c.setAttribute('cy', a.y + (b.y - a.y) * k);
+      if ((now - t0) < dur) requestAnimationFrame(f);
+      else { c.remove(); traceCount++; nodeEls.trace.vt.textContent = `${traceCount} TRACES`; nodeEls.trace.g.classList.add('v-ok'); }
+    };
+    requestAnimationFrame(f);
+  }
+
   // ---------- log / banner / payload ----------
   function log(cls, html, t) {
     const d = document.createElement('div');
@@ -326,6 +357,8 @@
     waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs). They do not understand what the words ask the AI to do.',
     iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
     proxy: 'The bank app\'s backend API proxy: every AI request goes through it. With an AI DMZ it routes requests into the DMZ and enforces Agent SHIELD\'s blacklist; without one it forwards them straight to the production agent.',
+    siemfw: 'The SIEM firewall siloes Security Ops from the DMZ: evidence, traces and alerts can only flow up into the SIEM, and nothing in the SIEM can be reached from the DMZ. Only signed rule updates from Agent SHIELD go back out.',
+    trace: 'The Trace DB is an append-only audit store in the SIEM: every gate verdict, simulated tool call and policy decision is recorded. It feeds Agent SHIELD, the SOC, auditors and regression tests.',
     badcust: 'A real, signed-in customer who tries to abuse the bank\'s AI - the attacker is already "inside" the login.',
     g1: 'Gate 1 inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
     g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content in milliseconds.',
@@ -376,8 +409,11 @@
     const id = 'R-' + String(Object.keys(state.shield.rules).length + 1).padStart(3, '0');
     state.shield.rules[sc.id] = { id, at: L.at, rule: L.rule, prod: L.prod, pending: true };
     setVerdict('shield', 'pass', 'ANALYSING'); burst('shield', 'pass');
-    narrate({ sc, node: 'shield', v: 'pass', text: 'Agent SHIELD fingerprints the attack from the quarantine evidence.', world: 'shield', multi, label: 'ANALYSING' });
-    log('shield', `${tag}<b>[Agent SHIELD]</b> fingerprints the attack from the quarantine evidence`);
+    { const e = edgeEls[ekey('trace', 'shield')]; if (e) e.classList.add('trail', 'c-ok'); }
+    const rd = makePacket(sc, false, 'READ TRACE'); rd.set(PT.trace.x, PT.trace.y);
+    await movePacket(rd, 'trace', 'shield', tok); rd.remove();
+    narrate({ sc, node: 'shield', v: 'pass', text: 'Agent SHIELD reads the full decision trace from the Trace DB and fingerprints the attack.', world: 'shield', multi, label: 'ANALYSING' });
+    log('shield', `${tag}<b>[Agent SHIELD]</b> reads the decision trace from the Trace DB and fingerprints the attack`);
     await sleep(700);
     for (const c of L.counters) {
       if (!live(tok)) return;
@@ -386,13 +422,16 @@
       log('shield', `${tag}⚔ <b>[Agent SHIELD]</b> counter-measure: ${esc(c)}`);
       await sleep(650);
     }
-    const push = async (to, label, text) => {
-      const e = edgeEls[ekey('shield', to)]; if (e) e.classList.add('on', 'c-ok');
+    const push = async (to, label, text) => { // signed rule update: SHIELD → SIEM firewall → target
       const rp = makePacket(sc, false, label); rp.set(PT.shield.x, PT.shield.y);
-      const ok = await movePacket(rp, 'shield', to, tok);
-      if (e) { e.classList.remove('on'); e.classList.add('trail'); }
-      rp.remove(); if (!ok) return false;
-      const lab = to === 'tools' ? 'HARDENED' : to === 'proxy' ? 'BLACKLIST +1' : 'UPGRADED';
+      for (const [a, b] of [['shield', 'siemfw'], ['siemfw', to]]) {
+        const e = edgeEls[ekey(a, b)]; if (e) e.classList.add('on', 'c-ok');
+        const ok = await movePacket(rp, a, b, tok);
+        if (e) { e.classList.remove('on'); e.classList.add('trail'); }
+        if (!ok) { rp.remove(); return false; }
+      }
+      rp.remove();
+      const lab = to === 'tools' ? 'HARDENED' : to === 'proxy' ? 'BLACKLIST +1' : to === 'smart' ? 'TAUGHT' : 'UPGRADED';
       setVerdict(to, 'ok', lab); burst(to, 'ok');
       narrate({ sc, node: to, v: 'ok', text: `Agent SHIELD pushes ${label}: ${text}`, world: 'shield', multi, label: to === 'tools' ? 'PRODUCTION HARDENED' : to === 'proxy' ? 'BLACKLISTED' : 'GATE UPGRADED' });
       log('shield', `${tag}⬆ <b>[Agent SHIELD → ${esc(NODES[to].t)}]</b> ${esc(text)}`);
@@ -400,6 +439,7 @@
     };
     setVerdict('shield', 'ok', 'LEARNING');
     if (!(await push(L.at, `RULE ${id}`, L.rule))) return;
+    if (!(await push('smart', `EXAMPLE ${id}`, `The caught attack is added as a reference example to the Security LLM's policy, so it recognises variants`))) return;
     if (!(await push('proxy', `BLACKLIST ${id}`, `Attack type "${sc.title}" added to the API proxy blacklist - any replay is stopped on sight`))) return;
     log('block', `${tag}⛔ <b>Blacklist</b>: "${esc(sc.title)}" is now a known attack type (${id})`);
     if (L.prod && !(await push('tools', `RULE ${id}·P`, 'Production hardened: ' + L.prod))) return;
@@ -442,6 +482,7 @@
       if (PROD(node)) touched = true;
       if (v === 'harm' && (PROD(node) || node === 'attacker')) harmed.add(NODES[node].t);
       setVerdict(node, v); pk.color(v); burst(node, v);
+      if (world !== 'nodmz' && ['edge', 'dmz', 'gw'].includes(NODES[node].zone)) traceDot(node);
       narrate({ sc, node, v, text, i: si + 1, n: W.steps.length, world, multi });
       log(v, `${tag}<b>[${esc(NODES[node].t)}]</b> ${esc(text)}`, t);
       cur = node;
@@ -648,6 +689,7 @@
       if (e) { e.classList.remove('on'); e.classList.add('trail'); }
       t += ms; cur = node;
       if (firstSignal == null && ['flag', 'block', 'harm'].includes(v)) firstSignal = si + 1;
+      if (world !== 'nodmz' && ['edge', 'dmz', 'gw'].includes(NODES[node].zone)) traceDot(node);
       setVerdict(node, v); pk.color(v); pk.setIcon('🎭'); pk.setLabel('??? · ' + (LABEL[v] ? LABEL[v][0] : 'MOVING')); burst(node, v);
       narrate({ sc, node, v, text: clean(text), i: si + 1, n: W.steps.length, world, multi: false });
       $('#nStep').textContent = `🎲 STEP ${si + 1} / ${W.steps.length}`; $('#nWhy').textContent = '';
