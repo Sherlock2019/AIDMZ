@@ -28,7 +28,7 @@ for (const sc of SCENARIOS) {
     for (const k of ['short', 'what', 'goal', 'how']) assert.ok(sc.about && sc.about[k] && sc.about[k].length > 5, `missing about.${k}`);
   });
   test(`${sc.id}: identity layer comes first in both worlds`, () => {
-    for (const w of ['noDmz', 'dmz']) assert.deepStrictEqual(sc[w].steps.slice(0, 2).map(([n]) => n), ['waf', 'iam']);
+    for (const w of ['noDmz', 'dmz']) assert.deepStrictEqual(sc[w].steps.slice(0, 3).map(([n]) => n), ['waf', 'iam', 'proxy']);
   });
   if (sc.group === 'attack') test(`${sc.id}: Agent SHIELD learns and the replay is blocked earlier`, () => {
     assert.ok(SHIELD[sc.id], 'every attack needs a SHIELD entry');

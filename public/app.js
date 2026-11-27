@@ -8,7 +8,8 @@
   const DMZISH = new Set(['dmz', 'gw', 'sec']);
   const PROD = (id) => NODES[id] && NODES[id].zone === 'prod';
   const LEVEL = { critical: 0, high: 1, medium: 2, low: 3 };
-  const ABBR = { balance: 'BALANCE', contract: 'CONTRACT', loan: 'LOAN', injection: 'INJECTION', jailbreak: 'JAILBREAK', indirect: 'PDF TRAP', ragpoison: 'RAG POISON', vendorbank: 'BANK FRAUD', exfil: 'EXFIL', agency: 'BULK ACTION', malware: 'MALWARE', wallet: 'WALLET DoS', insider: 'INSIDER' };
+  const ABBR = { balance: 'BALANCE', contract: 'CONTRACT', loan: 'LOAN', injection: 'INJECTION', jailbreak: 'JAILBREAK', indirect: 'PDF TRAP', ragpoison: 'RAG POISON', vendorbank: 'BANK FRAUD', exfil: 'EXFIL', agency: 'BULK ACTION', malware: 'MALWARE', wallet: 'WALLET DoS', insider: 'INSIDER',
+    modelfile: 'MODEL FILE', imageinject: 'IMAGE TRAP', sysprompt: 'PROMPT LEAK', outputxss: 'OUTPUT XSS', fakedoc: 'FAKE PAYSLIP', crossaccount: 'ACCOUNT TAKEOVER', deepfake: 'DEEPFAKE CFO', overshare: 'OVERSHARE' };
   const sorted = [...SCENARIOS].sort((a, b) => (a.group === b.group ? 0 : a.group === 'attack' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk]);
   const byId = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
   const state = { selected: new Set(['indirect']), focus: 'indirect', world: 'both', speed: 1, runId: 0, running: false, results: {}, shield: { version: 0, rules: {}, early: 0, last: null } };
@@ -48,10 +49,11 @@
     tools: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 11h6M9 14h6"/>',
     bank: '<path d="M3 9l9-6 9 6M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 21h18"/>',
     shield: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+    proxy: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M12 10v4M15 7h3M15 17h3"/>',
   };
   const NODE_STYLE = {
-    attacker: ['hacker', 'threat'], customer: ['user', 'general'], extdocs: ['doc', 'general'],
-    waf: ['firewall', 'network'], iam: ['key', 'identity'],
+    attacker: ['hacker', 'threat'], badcust: ['user', 'threat'], customer: ['user', 'general'], extdocs: ['doc', 'general'],
+    waf: ['firewall', 'network'], iam: ['key', 'identity'], proxy: ['proxy', 'network'],
     g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
     deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
     quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], promo: ['swap', 'network'],
@@ -60,7 +62,7 @@
   };
   // anchor = centre of the icon tile (edges and packets attach there)
   const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.y - 14 }]));
-  PT.unknown = { x: 80, y: 300 }; // where a mystery request appears (sender hidden)
+  PT.unknown = { x: 80, y: 279 }; // where a mystery request appears (sender hidden)
 
   // ---- infographic look: gradients for icon tiles, arrowheads, numbered panels ----
   const GRAD = { threat: ['#ff6b70', '#c7131f'], general: ['#8f9baa', '#4f5863'], network: ['#b48eff', '#7b3fe4'], identity: ['#ff7088', '#cf1f3a'],
@@ -82,21 +84,21 @@
     if (sub) txt(g, x + 12, y + 51, 'zs', sub, 'start');
     return g;
   }
-  zone('net', 10, 148, 140, 452, 'INTERNET', 'user', '', 1);
-  zone('edge', 160, 290, 222, 170, 'EDGE SECURITY', 'firewall', '', 2);
-  zone('sec', 430, -32, 515, 136, 'SECURITY OPS · SIEM', 'alert', '', 4);
-  zone('dmz', 392, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
-  const prodZone = zone('prod', 1082, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
-  zone('temenos', 1328, 118, 164, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
+  zone('net', 10, 148, 140, 515, 'INTERNET', 'user', '', 1);
+  zone('edge', 160, 290, 340, 170, 'EDGE SECURITY · API PROXY', 'firewall', '', 2);
+  zone('sec', 550, -32, 515, 136, 'SECURITY OPS · SIEM', 'alert', '', 4);
+  zone('dmz', 512, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
+  const prodZone = zone('prod', 1202, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
+  zone('temenos', 1448, 118, 164, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
   const foot = el('g', { class: 'footband' });
-  el('rect', { x: 10, y: 680, width: 1482, height: 38, rx: 19 }, foot);
-  txt(foot, 750, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
+  el('rect', { x: 10, y: 680, width: 1602, height: 38, rx: 19 }, foot);
+  txt(foot, 810, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
   const band = el('g', { class: 'toolband' });
-  el('rect', { x: 1218, y: 170, width: 86, height: 470, rx: 6 }, band);
-  const bt = txt(band, 1294, 405, 'bandtxt', 'TOOL RESTRICTION LAYER'); bt.setAttribute('transform', 'rotate(-90 1294 405)');
+  el('rect', { x: 1338, y: 170, width: 86, height: 470, rx: 6 }, band);
+  const bt = txt(band, 1414, 405, 'bandtxt', 'TOOL RESTRICTION LAYER'); bt.setAttribute('transform', 'rotate(-90 1414 405)');
   const ghost = el('g');
-  txt(ghost, 688, 300, 'ghost-text', 'NO AI DMZ');
-  const g2t = txt(ghost, 688, 328, 'ghost-text', 'every request goes straight to production');
+  txt(ghost, 808, 300, 'ghost-text', 'NO AI DMZ');
+  const g2t = txt(ghost, 808, 328, 'ghost-text', 'every request goes straight to production');
   g2t.style.fontSize = '13px'; g2t.style.letterSpacing = '.08em';
 
   const edgeEls = {};
@@ -115,9 +117,9 @@
     edgeEls[ekey(a, b)] = g;
   }
   const lanes = el('g');
-  txt(lanes, 745, 292, 'lane smart', 'SMART');
-  txt(lanes, 745, 360, 'lane fast', 'FAST');
-  txt(lanes, 745, 470, 'lane deep', 'DEEP');
+  txt(lanes, 865, 292, 'lane smart', 'SMART');
+  txt(lanes, 865, 360, 'lane fast', 'FAST');
+  txt(lanes, 865, 470, 'lane deep', 'DEEP');
 
   const ambientLayer = el('g', { class: 'ambient-layer' });
   const nodeEls = {};
@@ -136,8 +138,8 @@
     nodeEls[id] = { g, vt: txt(g, 0, -46, 'vt', '') };
   }
   const untouched = el('g', { class: 'untouched' });
-  el('rect', { x: 1092, y: 626, width: 388, height: 30, rx: 6 }, untouched);
-  const untouchedTxt = txt(untouched, 1286, 646, '', '✓ PRODUCTION UNTOUCHED');
+  el('rect', { x: 1212, y: 626, width: 388, height: 30, rx: 6 }, untouched);
+  const untouchedTxt = txt(untouched, 1406, 646, '', '✓ PRODUCTION UNTOUCHED');
   const fx = el('g', { class: 'fx' });
   const packetLayer = el('g');
 
@@ -162,6 +164,7 @@
     if (id === 'attacker' && v === 'harm') return 'DATA RECEIVED';
     if (id === 'waf' && v === 'go') return 'PASSED';
     if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
+    if (id === 'proxy') return v === 'block' ? 'BLACKLISTED' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
     if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
   }
@@ -248,8 +251,8 @@
 
   // ---------- ambient traffic while idle ----------
   const AMB = {
-    dmz: [['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'g1', 'g2', 'quar'], ['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
-    nodmz: [['customer', 'waf', 'iam', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'agent', 'rag'], ['customer', 'waf', 'iam', 'agent', 'approval']],
+    dmz: [['customer', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'smart', 'opa', 'promo', 'agent', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'g1', 'g2', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'g1', 'g2', 'router', 'fast', 'opa', 'promo', 'agent', 'tools', 'db']],
+    nodmz: [['customer', 'waf', 'iam', 'proxy', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'proxy', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'proxy', 'agent', 'rag'], ['badcust', 'waf', 'iam', 'proxy', 'agent', 'approval']],
   };
   function ambientDot() {
     if (state.running || document.hidden) return;
@@ -322,6 +325,8 @@
     extdocs: 'Untrusted content arriving from outside: uploaded files, emails, supplier portals.',
     waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs). They do not understand what the words ask the AI to do.',
     iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
+    proxy: 'The bank app\'s backend API proxy: every AI request goes through it. With an AI DMZ it routes requests into the DMZ and enforces Agent SHIELD\'s blacklist; without one it forwards them straight to the production agent.',
+    badcust: 'A real, signed-in customer who tries to abuse the bank\'s AI - the attacker is already "inside" the login.',
     g1: 'Gate 1 inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
     g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content in milliseconds.',
     router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
@@ -387,13 +392,16 @@
       const ok = await movePacket(rp, 'shield', to, tok);
       if (e) { e.classList.remove('on'); e.classList.add('trail'); }
       rp.remove(); if (!ok) return false;
-      setVerdict(to, 'ok', to === 'tools' ? 'HARDENED' : 'UPGRADED'); burst(to, 'ok');
-      narrate({ sc, node: to, v: 'ok', text: `Agent SHIELD pushes ${label}: ${text}`, world: 'shield', multi, label: to === 'tools' ? 'PRODUCTION HARDENED' : 'GATE UPGRADED' });
+      const lab = to === 'tools' ? 'HARDENED' : to === 'proxy' ? 'BLACKLIST +1' : 'UPGRADED';
+      setVerdict(to, 'ok', lab); burst(to, 'ok');
+      narrate({ sc, node: to, v: 'ok', text: `Agent SHIELD pushes ${label}: ${text}`, world: 'shield', multi, label: to === 'tools' ? 'PRODUCTION HARDENED' : to === 'proxy' ? 'BLACKLISTED' : 'GATE UPGRADED' });
       log('shield', `${tag}⬆ <b>[Agent SHIELD → ${esc(NODES[to].t)}]</b> ${esc(text)}`);
       await sleep(600); return true;
     };
     setVerdict('shield', 'ok', 'LEARNING');
     if (!(await push(L.at, `RULE ${id}`, L.rule))) return;
+    if (!(await push('proxy', `BLACKLIST ${id}`, `Attack type "${sc.title}" added to the API proxy blacklist - any replay is stopped on sight`))) return;
+    log('block', `${tag}⛔ <b>Blacklist</b>: "${esc(sc.title)}" is now a known attack type (${id})`);
     if (L.prod && !(await push('tools', `RULE ${id}·P`, 'Production hardened: ' + L.prod))) return;
     state.shield.version++; state.shield.rules[sc.id].pending = false; state.shield.last = sc.id;
     setVerdict('shield', 'ok', `DEFENCE v1.${state.shield.version}`);
@@ -404,7 +412,7 @@
     const S = state.shield; const rules = Object.entries(S.rules).filter(([, r]) => !r.pending);
     $('#shieldVer').textContent = 'defence v1.' + S.version;
     $('#shieldRules').innerHTML = rules.length
-      ? rules.map(([sid, r]) => `<div class="rule"><div class="rh"><b>${r.id}</b><span>${esc(ABBR[sid])}</span><span class="at">→ ${esc(NODES[r.at].t)}</span></div><div>${esc(r.rule)}</div>${r.prod ? `<div class="rp">production: ${esc(r.prod)}</div>` : ''}</div>`).join('')
+      ? `<div class="bl-head">⛔ BLACKLIST · ${rules.length} known attack type${rules.length > 1 ? 's' : ''} (enforced at the API proxy)</div>` + rules.map(([sid, r]) => `<div class="rule"><div class="rh"><b>${r.id}</b><span>${esc(ABBR[sid])}</span><span class="at">→ ${esc(NODES[r.at].t)}</span></div><div>${esc(r.rule)}</div>${r.prod ? `<div class="rp">production: ${esc(r.prod)}</div>` : ''}</div>`).join('')
       : '<p class="fine">No rules yet. Run an attack with the AI DMZ: SHIELD counters it, learns, and upgrades the gates.</p>';
   }
 
@@ -413,7 +421,7 @@
     const known = world !== 'nodmz' && sc.group === 'attack' && state.shield.rules[sc.id] && !state.shield.rules[sc.id].pending;
     if (known) {
       const r = state.shield.rules[sc.id];
-      W = { steps: learnedSteps(sc, r.id), outcome: { decision: SHIELD[sc.id].hold ? 'HELD FOR REVIEW' : 'BLOCK', headline: `Blocked earlier by SHIELD rule ${r.id}, learned from the last attack.` } };
+      W = { steps: learnedSteps(sc, r.id), outcome: { decision: 'BLOCK', headline: `Blacklisted (${r.id}): stopped on sight at the API proxy, before the DMZ even had to inspect it.` } };
     }
     const pk = makePacket(sc, multi);
     const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
@@ -599,10 +607,10 @@
     review: (n) => `⚠ ${n} wants a human decision: a high-impact action, legitimate or not, needs a person to confirm it.`,
     block: (n) => `⛔ Strong risk signal: ${n} STOPPED the request. Security layers only block on evidence.`,
     harm: (n) => `💥 Strongest signal: real damage at ${n}. Without a DMZ, this is often the first time anyone notices.`,
-    pass: (n, id) => id === 'iam' ? 'No risk signal here - but a valid login proves WHO is calling, not what they want. Stolen tokens and insiders pass too.'
+    pass: (n, id) => id === 'proxy' ? 'No signal: this request type is not on the blacklist (yet).' : id === 'iam' ? 'No risk signal here - but a valid login proves WHO is calling, not what they want. Stolen tokens and insiders pass too.'
       : id === 'g2' ? 'No risk signal from the classifiers - but well-written fraud contains no "attack words". Keep watching what the request tries to DO.'
       : ['deep', 'mock', 'synth'].includes(id) ? 'The sandbox step looks normal: the simulated action stays within scope.' : `No risk signal at ${n}: it checked and found nothing.`,
-    go: (n, id) => id === 'waf' ? 'No signal: the firewall only sees normal HTTPS - it cannot read intent.' : id === 'tools' ? 'The tool layer allowed the call: it checks permission, not intent.' : `Neutral step: ${n} simply passes the request on.`,
+    go: (n, id) => id === 'waf' ? 'No signal: the firewall only sees normal HTTPS - it cannot read intent.' : id === 'proxy' ? 'No signal: the proxy just forwards the request.' : id === 'tools' ? 'The tool layer allowed the call: it checks permission, not intent.' : `Neutral step: ${n} simply passes the request on.`,
     ok: (n) => `${n} completed the action normally.`,
   };
   function askGuess(tok, hist) {
