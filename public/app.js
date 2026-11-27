@@ -62,22 +62,35 @@
   const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.y - 14 }]));
   PT.unknown = { x: 80, y: 300 }; // where a mystery request appears (sender hidden)
 
-  function zone(cls, x, y, w, h, label, icon, sub) {
+  // ---- infographic look: gradients for icon tiles, arrowheads, numbered panels ----
+  const GRAD = { threat: ['#ff6b70', '#c7131f'], general: ['#8f9baa', '#4f5863'], network: ['#b48eff', '#7b3fe4'], identity: ['#ff7088', '#cf1f3a'],
+    security: ['#ff8a50', '#d13212'], aiml: ['#36dcbc', '#00977f'], compute: ['#ffb347', '#e36c00'], database: ['#7484ff', '#2f40c8'],
+    storage: ['#aed840', '#6a9410'], mgmt: ['#ff66ad', '#cf126c'], temenos: ['#45a6ff', '#005fb8'], shield: ['#ffd54f', '#cf9500'] };
+  const defs = el('defs');
+  defs.innerHTML = Object.entries(GRAD).map(([k, [a, b]]) => `<linearGradient id="g-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join('') +
+    [['ah', '#7d8a99'], ['ah-on', '#1a73e8'], ['ah-ok', '#1e8e3e'], ['ah-amb', '#c98a00'], ['ah-red', '#d13212'], ['ah-gold', '#cf9500']]
+      .map(([id, c]) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('') +
+    '<filter id="card-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#0b2545" flood-opacity=".18"/></filter>';
+
+  function zone(cls, x, y, w, h, label, icon, sub, num) {
     const g = el('g', { class: 'zone ' + cls });
-    el('rect', { x, y, width: w, height: h, rx: 4 }, g);
-    el('rect', { class: 'tab', x, y, width: 26, height: 26 }, g);
-    const ic = el('g', { transform: `translate(${x + 3},${y + 3}) scale(.84)`, class: 'tabicon' }, g); ic.innerHTML = ICONS[icon];
-    txt(g, x + 34, y + 17, 'zl', label, 'start');
-    if (sub) txt(g, x + 34, y + 31, 'zs', sub, 'start');
+    el('rect', { class: 'zbody', x, y, width: w, height: h, rx: 16 }, g);
+    el('path', { class: 'zhead', d: `M${x} ${y + 16}a16 16 0 0 1 16 -16h${w - 32}a16 16 0 0 1 16 16v18h${-w}z` }, g);
+    if (num) { el('circle', { class: 'znum', cx: x + 19, cy: y + 17, r: 12 }, g); txt(g, x + 19, y + 22, 'znumt', String(num)); }
+    txt(g, x + (num ? 38 : 12), y + 23, 'zl', label, 'start');
+    if (w > 200) { const ic = el('g', { transform: `translate(${x + w - 29},${y + 6}) scale(.92)`, class: 'tabicon' }, g); ic.innerHTML = ICONS[icon]; }
+    if (sub) txt(g, x + 12, y + 51, 'zs', sub, 'start');
     return g;
   }
-  zone('region', 152, 2, 1344, 694, 'CLOUD REGION · AWS / AZURE STYLE', 'gear');
-  zone('net', 10, 148, 140, 452, 'INTERNET', 'user', 'untrusted');
-  zone('edge', 160, 290, 222, 170, 'EDGE SECURITY', 'firewall');
-  zone('sec', 430, 6, 515, 98, 'SECURITY OPS', 'alert', 'SIEM');
-  zone('dmz', 392, 118, 590, 545, 'SECURITY ACCOUNT · VPC-DMZ 10.20.0.0/16 · AI BASTION DMZ', 'lock', 'isolated trust domain - no route to production except the promotion gateway');
-  const prodZone = zone('prod', 1082, 118, 228, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16');
-  zone('temenos', 1322, 118, 168, 545, 'TEMENOS CORE', 'bank', 'backend · core banking');
+  zone('net', 10, 148, 140, 452, 'INTERNET', 'user', '', 1);
+  zone('edge', 160, 290, 222, 170, 'EDGE SECURITY', 'firewall', '', 2);
+  zone('sec', 430, -32, 515, 136, 'SECURITY OPS · SIEM', 'alert', '', 4);
+  zone('dmz', 392, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
+  const prodZone = zone('prod', 1082, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
+  zone('temenos', 1328, 118, 164, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
+  const foot = el('g', { class: 'footband' });
+  el('rect', { x: 10, y: 680, width: 1482, height: 38, rx: 19 }, foot);
+  txt(foot, 750, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
   const band = el('g', { class: 'toolband' });
   el('rect', { x: 1218, y: 170, width: 86, height: 470, rx: 6 }, band);
   const bt = txt(band, 1294, 405, 'bandtxt', 'TOOL RESTRICTION LAYER'); bt.setAttribute('transform', 'rotate(-90 1294 405)');
@@ -94,7 +107,11 @@
     const dm = DMZISH.has(A.zone) || DMZISH.has(B.zone);
     const sec = A.zone === 'sec' || B.zone === 'sec';
     const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') }, edgeLayer);
-    el('line', { x1: A.x, y1: A.y, x2: B.x, y2: B.y }, g);
+    // stop each arrow at the edge of the node cards so the arrowheads stay visible
+    const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+    const exit = (id, dx, dy) => { const hw = NODES[id].w / 2 + 3; return Math.min(dx ? hw / Math.abs(dx) : 1e9, dy > 0 ? 61 / dy : dy < 0 ? 31 / -dy : 1e9); };
+    const s = Math.min(exit(a, ux, uy), L / 2 - 4), e2 = Math.min(exit(b, -ux, -uy), L / 2 - 4);
+    el('line', { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 }, g);
     edgeEls[ekey(a, b)] = g;
   }
   const lanes = el('g');
@@ -109,9 +126,10 @@
     const n = NODES[id];
     const [icon, cat] = NODE_STYLE[id] || ['gear', 'general'];
     const g = el('g', { class: `node z-${n.zone} cat-${cat}`, transform: `translate(${n.x},${n.y})` });
-    el('rect', { class: 'box', x: -n.w / 2 - 4, y: -42, width: n.w + 8, height: 86, rx: 8 }, g);
-    el('rect', { class: 'ring', x: -23, y: -37, width: 46, height: 46, rx: 8 }, g);
-    el('rect', { class: 'tile', x: -21, y: -35, width: 42, height: 42, rx: 7 }, g);
+    el('rect', { class: 'box', x: -n.w / 2, y: -42, width: n.w, height: 86, rx: 12 }, g);
+    el('rect', { class: 'ring', x: -23, y: -37, width: 46, height: 46, rx: 11 }, g);
+    el('rect', { class: 'tile', x: -21, y: -35, width: 42, height: 42, rx: 10, style: `fill:url(#g-${cat})` }, g);
+    el('rect', { class: 'gloss', x: -19, y: -33, width: 38, height: 16, rx: 8 }, g);
     const ic = el('g', { class: 'ico', transform: 'translate(-12,-26)' }, g); ic.innerHTML = ICONS[icon];
     txt(g, 0, 24, 'tt', n.t);
     txt(g, 0, 38, 'ss', n.s);
