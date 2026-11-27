@@ -6,68 +6,56 @@
    → AI Bastion DMZ → promotion gateway → production AI (agent, tool restriction layer) → Temenos core banking. */
 (function (root) {
   const ENG = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.SpartaEngine;
+  /* SIMPLIFIED TOPOLOGY (fewest steps):
+     READ   : gateway → Request Gatekeeper → Inspection → Decision → agent
+     MODIFY : gateway → Request Gatekeeper → Inspection → Dry-run → Decision → agent
+     (WAF + API proxy = one gateway; Auth & roles is done by the Request Gatekeeper with the IdP;
+      Gate 1 + Gate 2 + fast checks + security LLM = Inspection; mock tools + synthetic data live inside the dry-run;
+      promotion is part of Decision; quarantine + trace = one evidence store.) */
   const NODES = {
     attacker: { x: 80, y: 222, w: 112, t: 'Red team', s: 'attacker', zone: 'net' },
     badcust: { x: 80, y: 335, w: 112, t: 'Bad customer', s: 'signed-in client', zone: 'net' },
     customer: { x: 80, y: 450, w: 112, t: 'Users', s: 'customers · staff', zone: 'net' },
     extdocs: { x: 80, y: 565, w: 112, t: 'Docs · email', s: 'untrusted content', zone: 'net' },
 
-    waf: { x: 205, y: 380, w: 104, t: 'WAF · API GW', s: 'rate limit', zone: 'edge' },
-    iam: { x: 322, y: 380, w: 112, t: 'Auth & roles', s: 'RBAC · MFA', zone: 'edge' },
-    proxy: { x: 440, y: 380, w: 104, t: 'API proxy', s: 'strip · sign', zone: 'edge' },
-    idp: { x: 322, y: 236, w: 124, t: 'Identity provider', s: 'sessions · MFA', zone: 'edge' },
-    reqgk: { x: 610, y: 225, w: 138, t: 'Request gatekeeper', s: 'identity · classify · route', zone: 'dmz' },
-    policy: { x: 1310, y: 75, w: 180, t: 'Policy engine', s: 'versioned · reviewed', zone: 'gw', compact: true },
+    waf: { x: 245, y: 380, w: 124, t: 'Gateway', s: 'WAF · proxy · strip · sign', zone: 'edge' },
+    idp: { x: 245, y: 236, w: 124, t: 'Identity provider', s: 'sessions · MFA', zone: 'edge' },
+    reqgk: { x: 430, y: 380, w: 138, t: 'Request gatekeeper', s: 'identity · classify · route', zone: 'dmz' },
+    policy: { x: 1030, y: 75, w: 180, t: 'Policy engine', s: 'versioned · reviewed', zone: 'gw', compact: true },
 
-    g1: { x: 575, y: 380, w: 104, t: 'Gate 1', s: 'content scan', zone: 'dmz' },
-    g2: { x: 690, y: 380, w: 104, t: 'Gate 2', s: 'AI classifiers', zone: 'dmz' },
-    smart: { x: 920, y: 225, w: 104, t: 'Security LLM', s: 'smart path', zone: 'dmz' },
-    fast: { x: 920, y: 380, w: 104, t: 'Fast checks', s: 'rules · DLP', zone: 'dmz' },
-    deep: { x: 920, y: 535, w: 112, t: 'Gate 3 · dry-run', s: 'blast radius (advisory)', zone: 'dmz' },
-    mock: { x: 805, y: 610, w: 104, t: 'Mock MCP', s: 'fake tools', zone: 'dmz' },
-    synth: { x: 675, y: 610, w: 112, t: 'Synthetic data', s: 'fake customers', zone: 'dmz' },
-    eval: { x: 1035, y: 380, w: 112, t: 'Gate 4 · decision', s: 'evaluate + policy', zone: 'dmz' },
+    g1: { x: 590, y: 380, w: 124, t: 'Inspection', s: 'content · classifier · LLM', zone: 'dmz' },
+    deep: { x: 700, y: 540, w: 124, t: 'Dry-run', s: 'MODIFY only · blast radius', zone: 'dmz' },
+    eval: { x: 805, y: 380, w: 112, t: 'Decision', s: 'promote · hold · block', zone: 'dmz' },
 
-    trace: { x: 640, y: -60, w: 110, t: 'Trace DB', s: 'append-only audit', zone: 'sec' },
-    quar: { x: 760, y: -60, w: 110, t: 'Quarantine', s: 'evidence kept', zone: 'sec' },
-    shield: { x: 885, y: -60, w: 120, t: 'Agent SHIELD', s: 'learns · blacklists', zone: 'sec' },
-    soc: { x: 1005, y: -60, w: 100, t: 'SOC team', s: 'alert · review', zone: 'sec' },
-    siemfw: { x: 820, y: 75, w: 170, t: 'SIEM firewall', s: 'one-way · logs only', zone: 'sec', compact: true },
+    trace: { x: 490, y: -60, w: 124, t: 'Evidence store', s: 'trace · quarantine', zone: 'sec' },
+    shield: { x: 650, y: -60, w: 120, t: 'Agent SHIELD', s: 'regression · rules', zone: 'sec' },
+    soc: { x: 800, y: -60, w: 100, t: 'SOC team', s: 'alert · review', zone: 'sec' },
+    siemfw: { x: 640, y: 75, w: 170, t: 'SIEM firewall', s: 'one-way · logs only', zone: 'sec', compact: true },
 
-    promo: { x: 1153, y: 380, w: 92, t: 'Promotion', s: 'mTLS · signed', zone: 'gw' },
+    agent: { x: 960, y: 380, w: 108, t: 'Bank AI agent', s: 'production', zone: 'prod' },
+    approval: { x: 960, y: 220, w: 108, t: 'Human approval', s: 'officer · data owner', zone: 'prod' },
+    rag: { x: 960, y: 545, w: 108, t: 'Authorized RAG', s: 'per-customer ACL', zone: 'prod' },
+    tools: { x: 1080, y: 380, w: 124, t: 'Action gatekeeper', s: 'every tool call', zone: 'prod' },
+    outchk: { x: 1080, y: 225, w: 108, t: 'Output check', s: 'DLP · destinations', zone: 'prod' },
 
-    agent: { x: 1254, y: 380, w: 108, t: 'Bank AI agent', s: 'production', zone: 'prod' },
-    approval: { x: 1260, y: 220, w: 108, t: 'Human approval', s: 'loan officer', zone: 'prod' },
-    rag: { x: 1260, y: 545, w: 108, t: 'Authorized RAG', s: 'per-customer ACL', zone: 'prod' },
-    tools: { x: 1376, y: 380, w: 124, t: 'Action gatekeeper', s: 'every tool call', zone: 'prod' },
-    outchk: { x: 1376, y: 225, w: 108, t: 'Output check', s: 'DLP · destinations', zone: 'prod' },
-
-    core: { x: 1525, y: 300, w: 140, t: 'Temenos Transact', s: 'payments · loans', zone: 'prod', backend: true },
-    db: { x: 1525, y: 475, w: 140, t: 'Customer data', s: 'Temenos party · KYC', zone: 'prod', backend: true },
+    core: { x: 1245, y: 300, w: 140, t: 'Temenos Transact', s: 'payments · loans', zone: 'prod', backend: true },
+    db: { x: 1245, y: 475, w: 140, t: 'Customer data', s: 'Temenos party · KYC', zone: 'prod', backend: true },
   };
 
   const EDGES = [
-    ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'], ['waf', 'iam'],
-    ['iam', 'proxy'], ['proxy', 'reqgk'], ['reqgk', 'g1'], ['g1', 'g2'],
-    ['iam', 'idp'], ['reqgk', 'idp'], ['reqgk', 'policy'], ['policy', 'tools'], ['tools', 'rag'], ['reqgk', 'siemfw'],
-    // routing is decided by the Request Gatekeeper; lanes leave Gate 2 and converge on Gate 4 (decision)
-    ['g2', 'fast'], ['g2', 'smart'], ['g2', 'deep'], ['smart', 'deep'],
-    ['fast', 'eval'], ['smart', 'eval'], ['deep', 'mock'], ['deep', 'synth'], ['deep', 'eval'],
-    ['eval', 'promo'], ['promo', 'agent'],
-    // everything that leaves the DMZ / edge for the SIEM crosses the one-way SIEM firewall
-    ['g1', 'siemfw'], ['g2', 'siemfw'], ['smart', 'siemfw'], ['eval', 'siemfw'], ['waf', 'siemfw'], ['proxy', 'siemfw'],
-    ['siemfw', 'quar'], ['siemfw', 'soc'], ['siemfw', 'trace'], ['quar', 'soc'], ['trace', 'shield'],
-    ['agent', 'approval'], ['agent', 'rag', 'legacy'], ['agent', 'tools'], ['approval', 'tools'],
-    ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'],
-    ['proxy', 'agent', 'bypass'],
-    ['agent', 'outchk'],
+    ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'],
+    ['waf', 'reqgk'], ['reqgk', 'idp'], ['reqgk', 'g1'], ['reqgk', 'policy'], ['policy', 'tools'],
+    ['g1', 'eval'], ['g1', 'deep'], ['deep', 'eval'], ['eval', 'agent'],
+    // everything that leaves the edge / DMZ for the SIEM crosses the one-way SIEM firewall
+    ['waf', 'siemfw'], ['reqgk', 'siemfw'], ['g1', 'siemfw'], ['eval', 'siemfw'],
+    ['siemfw', 'trace'], ['siemfw', 'soc'], ['trace', 'soc'], ['trace', 'shield'], ['shield', 'soc'],
+    ['agent', 'approval'], ['agent', 'rag', 'legacy'], ['agent', 'tools'], ['approval', 'tools'], ['tools', 'rag'],
+    ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'], ['agent', 'outchk'],
+    ['waf', 'agent', 'bypass'],
     ['agent', 'core', 'nodirect'], // drawn as a blocked path: the agent has no direct route to core banking
-    ['quar', 'shield'], ['shield', 'soc'],
-    // Agent SHIELD's signed rule updates go back out through the SIEM firewall
-    ['shield', 'siemfw', 'shield'], ['siemfw', 'proxy', 'shield'], ['siemfw', 'waf', 'shield'], ['siemfw', 'g1', 'shield'], ['siemfw', 'g2', 'shield'],
-    ['siemfw', 'smart', 'shield'], ['siemfw', 'tools', 'shield'],
+    // Agent SHIELD's approved, signed rule updates go back out through the SIEM firewall
+    ['shield', 'siemfw', 'shield'], ['siemfw', 'waf', 'shield'], ['siemfw', 'g1', 'shield'], ['siemfw', 'tools', 'shield'],
   ];
-
   const S = (n, v, l, ms) => [n, v, l, ms == null ? 20 : ms];
   // edge security: WAF then identity & roles (present in both worlds)
   const EDGE = (waf, iam) => [S('waf', 'go', waf, 15), S('iam', 'pass', iam, 10)];
@@ -357,6 +345,23 @@
   // The SIEM (quarantine, trace DB, Agent SHIELD, SOC) is siloed from the DMZ behind a one-way firewall:
   // every hop from the DMZ / edge into the SIEM crosses it.
   const SEC = new Set(['quar', 'soc', 'shield', 'trace']);
+  // fewest steps: removed nodes map onto the merged ones; consecutive steps on the same node become ONE step
+  const MAP = { iam: null, proxy: 'waf', g2: 'g1', fast: 'g1', smart: 'g1', mock: 'deep', synth: 'deep', promo: 'eval', quar: 'trace' };
+  const PREFIX = { g2: 'Classifier: ', fast: 'Rules / DLP: ', smart: 'Security LLM opinion: ', mock: 'Mock tool: ', synth: 'Synthetic data: ', quar: 'Quarantine: ', proxy: 'Proxy: ' };
+  const RANKV = { harm: 6, block: 5, flag: 4, review: 3, ok: 2, pass: 1, go: 0 };
+  function simplify(steps) {
+    const out = []; let identity = null;
+    for (const [n, v, l, ms] of steps) {
+      if (n === 'iam') { identity = l; continue; } // Auth & roles is now done by the Request Gatekeeper with the IdP
+      const node = MAP[n] !== undefined ? MAP[n] : n;
+      let text = (PREFIX[n] || '') + l;
+      if (node === 'reqgk' && identity) { text = `Identity via the IdP: ${identity} · ${text}`; identity = null; }
+      const last = out[out.length - 1];
+      if (last && last[0] === node) { if (RANKV[v] >= RANKV[last[1]]) last[1] = v; last[2] += ' · ' + text; last[3] += ms; }
+      else out.push([node, v, text, ms]);
+    }
+    return out;
+  }
   function viaSiemFirewall(steps) {
     const out = []; let prev = null;
     for (const st of steps) {
@@ -369,15 +374,17 @@
     sc.noDmz.steps.splice(2, 0, S('proxy', 'go', 'Backend API proxy forwards the AI request straight to the production agent', 3));
     sc.dmz.steps.splice(2, 0, S('proxy', 'pass', 'Trusted API proxy: strips spoofed identity headers, signs the request and forwards it to the Request Gatekeeper (no direct path to the agent)', 3));
     // Request Gatekeeper: real classification from the engine's business-operation policy
-    const it = ENG.parseIntent(sc.payload); const cat = ENG.DEFAULT_POLICY.categories[it.operation];
-    sc.dmz.steps.splice(3, 0, S('reqgk', 'pass', `Request Gatekeeper: identity from the trusted IdP session (prompt identity claims ignored) · classified "${cat.label}" (${cat.risk}) → routed ${cat.route.toUpperCase()}`, 4));
+    const cls = ENG.classifyRequest(ENG.DEFAULT_POLICY, ENG.parseIntent(sc.payload));
+    sc.rw = cls.group; sc.rwCategory = cls.label; // READ vs MODIFY (sc.group stays legit / attack)
+    sc.dmz.steps.splice(3, 0, S('reqgk', 'pass', `Request Gatekeeper: identity from the trusted IdP session (prompt identity claims ignored) · ${cls.groupLabel} · "${cls.label}" (${cls.risk}) → routed ${cls.route.toUpperCase()}${cls.group === 'modify' ? ' (MODIFY requests always take the strict path)' : ''}`, 4));
     // simplified topology: the risk router is part of the Request Gatekeeper, and Gate 5 merged into Gate 4 (decision)
     sc.dmz.steps = sc.dmz.steps.flatMap(([n, v, l, ms]) => {
       if (n === 'router') return ['block', 'review'].includes(v) ? [S('g2', v, 'Routing / cost policy (decided with the Request Gatekeeper\'s classification): ' + l, ms)] : [];
       if (n === 'opa') return [S('eval', v, 'Decision: ' + l, ms)];
       return [[n, v, l, ms]];
     });
-    sc.dmz.steps = viaSiemFirewall(sc.dmz.steps);
+    sc.dmz.steps = viaSiemFirewall(simplify(sc.dmz.steps));
+    sc.noDmz.steps = simplify(sc.noDmz.steps);
   }
 
   /* Plain-language explanation of each request: what it is, the goal, how the AI DMZ handles it. */
@@ -436,12 +443,13 @@
     const L = SHIELD[sc.id]; if (!L) return null;
     // Agent SHIELD put this attack type on the API proxy's blacklist: it is stopped on sight,
     // before it reaches the DMZ gates (the gate rule and production hardening stay as a second line).
-    const [waf, iam] = sc.dmz.steps;
-    return viaSiemFirewall([waf, iam,
-      S('proxy', 'block', `Matched approved, staged SHIELD rule ${ruleId || ''} (exact phrase). Note: a rephrased variant would not match this rule`, 4),
-      S('quar', 'block', 'Evidence kept', 5),
-      S('soc', 'review', 'SOC informed: blacklisted attack replayed and blocked automatically', 5)]);
+    return viaSiemFirewall([
+      S('waf', 'block', `Gateway matched the approved, staged SHIELD rule ${ruleId || ''} (exact phrase). Note: a rephrased variant would not match this rule`, 4),
+      S('trace', 'block', 'Evidence kept', 5),
+      S('soc', 'review', 'SOC informed: known attack replayed and blocked automatically', 5)]);
   }
+
+  for (const k in SHIELD) if (MAP[SHIELD[k].at]) SHIELD[k].at = MAP[SHIELD[k].at]; // g2 → Inspection, proxy → Gateway
 
   const api = { NODES, EDGES, SCENARIOS, SHIELD, learnedSteps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

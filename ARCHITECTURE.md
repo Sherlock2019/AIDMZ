@@ -64,6 +64,31 @@ user / attacker → WAF · API gateway → trusted API proxy → ① REQUEST GAT
 
 Kept from before: **I** direct injection and **J** SHIELD rule lifecycle. Each Gatekeeper scenario ends with an 8-question summary: who asked, what they asked for, how the request was classified, what the agent proposed, which policy was applied, the outcome, what the downstream service did, and what was audited.
 
+## 1d. Lean topology + READ / MODIFY pipelines (v4)
+
+**Who routes:** the **Request Gatekeeper**. It is the only component that knows both the verified identity and the business operation. It sorts every request into one of two groups, picks the pipeline and signs the intent ticket.
+
+| Group | What it means | Worst case | DMZ pipeline | Production controls |
+|---|---|---|---|---|
+| 📖 **READ** | Looks at data (balance, statement, internal policy, general question) | Disclosure | Gateway → Request Gatekeeper → **Inspection** → **Decision** (4 steps) | Action Gatekeeper read checks (scope, ownership, volume) → Authorized RAG / core read → output check (DLP) |
+| ✏️ **MODIFY** | Changes money, records, permissions or content (transfer, loan decision, beneficiary or profile change, closure / deletion, permission change, knowledge or model upload) | Irreversible damage | Gateway → Request Gatekeeper → Inspection → **Dry-run** → Decision (5 steps, always) | Signed ticket (amount, destination), ownership, beneficiary, limits, taint → confirmation, step-up, **human approval**, core re-check |
+
+- Bulk exports are reads, but critical: they take the MODIFY pipeline.
+- A request that both reads and modifies is a MODIFY request.
+- A READ ticket can never authorize a MODIFY action.
+
+**Removed / merged, for the fewest steps:**
+
+| Before | Now |
+|---|---|
+| WAF · API gateway + Auth & roles + API proxy | **Gateway** (the Request Gatekeeper authenticates with the IdP) |
+| Gate 1 + Gate 2 + fast checks + security LLM | **Inspection** (the LLM opinion is used for sensitive reads only) |
+| Shadow agent + mock MCP + synthetic data | **Dry-run** (MODIFY only) |
+| Gate 4 + promotion gateway | **Decision** (promotes in a signed envelope) |
+| Trace DB + quarantine | **Evidence store** |
+
+The 22 red-team scenarios were converted automatically; consecutive steps on the same component merge into one step. On the map, boxes can be **dragged inside their own zone** (saved in the browser; "Reset layout" restores the default).
+
 ## 1c. Design review improvements (v3)
 
 | Concern raised in the review | Change | Enforced? |
@@ -171,7 +196,7 @@ On the map, request flows are **solid**, data flows **dashed blue**, telemetry *
 ```bash
 cd ~/AIMSPARTA
 ./start.sh            # http://127.0.0.1:8960
-./start.sh test       # 184 tests (node --test)
+./start.sh test       # 207 tests (node --test)
 ```
 
 **Gatekeeper lab deep links:**

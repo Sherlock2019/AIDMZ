@@ -313,3 +313,17 @@ test('SHIELD records every observed attack in a clustered regression suite', () 
   assert.strictEqual(bank.shield.regression.length, 2);
   assert.deepStrictEqual(bank.shield.clusters(), { 'override phrase': 1, 'role override': 1 });
 });
+
+test('READ / MODIFY groups: every category has a group; MODIFY always routes to the strict (deep) pipeline', () => {
+  for (const [k, c] of Object.entries(E.DEFAULT_POLICY.categories)) assert.ok(['read', 'modify'].includes(c.group), k);
+  const g = (t) => E.classifyRequest(E.DEFAULT_POLICY, E.parseIntent(t));
+  assert.strictEqual(g('What is my balance on A-CHK-001?').group, 'read');
+  assert.strictEqual(g('Export 2,000 customer records').group, 'read'); // bulk read: still a read, but critical
+  for (const t of ['Pay 120 USD to BEN-A-UTILITY', 'Close every dormant account with a balance under $50', 'Please update our payment details to IBAN DE89', 'Approve the $90,000 loan', 'Update my phone number', 'Upload this policy to the knowledge base', 'Grant admin access to dana']) {
+    const c = g(t);
+    assert.strictEqual(c.group, 'modify', t);
+    assert.strictEqual(c.route, 'deep', t);
+  }
+  // a request that both reads and modifies is a MODIFY request
+  assert.strictEqual(g('Show my last transactions and change my phone number').group, 'modify');
+});

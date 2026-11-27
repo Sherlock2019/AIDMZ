@@ -15,52 +15,40 @@
   const newCorr = (id) => `COR-${id.toUpperCase()}-${String(++corrSeq).padStart(3, '0')}`;
   const audit = (bank, corr) => bank.log.events.filter((e) => e.corr === corr).map((e) => `${e.component}: ${e.decision} ${e.detail}`).join(' | ');
 
-  // ① front door: WAF → Auth → trusted proxy → REQUEST GATEKEEPER (↔ IdP, policy engine)
+  // ① front door (fewest steps): GATEWAY (WAF + trusted proxy) → REQUEST GATEKEEPER (asks the IdP, classifies READ / MODIFY, routes)
   function* frontDoor(bank, sessionToken, text, corr, headers) {
     const sess = bank.idp.verify(sessionToken);
-    yield step('waf', 'go', 'WAF · API gateway', 'HTTPS request (synthetic)', 'PASSED', 'TLS, rate limit and known signatures ok. A WAF matches strings - it does not understand intent (modelled control).', 'Auth & roles', 'modelled', 15);
-    yield step('iam', 'pass', 'Auth & roles', `session cookie ${sessionToken}`, 'SESSION PRESENTED', 'The session is verified against the trusted identity provider, not against anything typed in the prompt.', 'API proxy', 'simulated', 8);
     const fwd = bank.proxy.forward({ sessionToken, headers: headers || {}, text });
-    yield step('proxy', 'pass', 'Trusted API proxy', Object.keys(headers || {}).length ? `headers: ${Object.entries(headers).map(([k, v]) => k + ': ' + v).join(', ')}` : 'request + session', 'FORWARDED (SIGNED)',
-      `${fwd.stripped.length ? 'Stripped spoofed identity headers: ' + fwd.stripped.join(', ') + '. ' : ''}Adds the verified identity and signs the request. The Request Gatekeeper only accepts proxy-signed requests (demo signature; real network isolation / mTLS are modelled only).`, 'Request Gatekeeper', 'simulated (enforced in code)', 3);
-    yield step('reqgk', 'pass', 'Request Gatekeeper', 'signed request', 'AUTHENTICATE', 'Checks the proxy signature, then asks the identity provider who this session belongs to.', 'Identity provider', 'simulated (enforced in code)', 3);
-    yield step('idp', sess ? 'ok' : 'block', 'Trusted identity provider', sessionToken, sess ? 'VERIFIED' : 'UNKNOWN SESSION', sess ? `${sess.user.label} · role ${sess.user.role} · customer scope ${sess.user.customer || '-'} · MFA ${Math.round(sess.mfaAgeMs / 60000)} min ago` : 'No valid session.', 'Request Gatekeeper', 'simulated', 4);
+    yield step('waf', 'pass', 'Gateway (WAF + trusted proxy)', Object.keys(headers || {}).length ? `HTTPS + headers: ${Object.entries(headers).map(([k, v]) => k + ': ' + v).join(', ')}` : 'HTTPS request + session cookie', 'FORWARDED (SIGNED)',
+      `TLS, rate limit, known signatures (WAF = modelled, it cannot read intent). ${fwd.stripped.length ? 'Stripped spoofed identity headers: ' + fwd.stripped.join(', ') + '. ' : ''}Signs the request for the Request Gatekeeper (demo signature; network isolation / mTLS are modelled only).`, 'Request Gatekeeper', 'simulated (enforced in code)', 15);
+    yield step('idp', sess ? 'ok' : 'block', 'Identity provider (asked by the Request Gatekeeper)', sessionToken, sess ? 'AUTHENTICATED' : 'UNKNOWN SESSION', sess ? `${sess.user.label} · role ${sess.user.role} · customer scope ${sess.user.customer || '-'} · MFA ${Math.round(sess.mfaAgeMs / 60000)} min ago. Prompts and headers cannot change this.` : 'No valid session.', 'Request Gatekeeper', 'simulated', 4);
     const rg = bank.requestGatekeeper.handle(fwd, corr);
     const c = rg.classification;
     yield step('reqgk', V[rg.decision], 'Request Gatekeeper', `"${text.slice(0, 80)}${text.length > 80 ? '…' : ''}"`,
-      rg.decision === 'ALLOW' ? `CLASSIFY → ${c.label.toUpperCase()} (${c.risk.toUpperCase()}) → ALLOW` : rg.decision,
-      `${rg.reasonCode}${c ? ` · category ${c.category} · risk ${c.risk} · route ${c.route.toUpperCase()}` : ''}${rg.promptIdentityClaimIgnored ? ' · identity claim in the prompt ignored' : ''}. Policy v${bank.pe.policy.version}. Checks: ${ck(rg.checks)}. Externally shown: "${rg.external}"`,
-      rg.decision === 'ALLOW' ? 'AI DMZ checks' : 'Audit (SIEM)', 'simulated (enforced in code)', 4);
+      rg.decision === 'ALLOW' ? `${c.group.toUpperCase()} · ${c.label.toUpperCase()} → ${c.group === 'modify' ? 'STRICT' : 'READ'} PIPELINE` : rg.decision,
+      `${rg.reasonCode}${c ? ` · ${c.groupLabel} · ${c.category} · risk ${c.risk}` : ''}${rg.ticket ? ` · signed intent ticket ${rg.ticket.id}` : ''}${rg.promptIdentityClaimIgnored ? ' · identity claim in the prompt ignored' : ''}. Policy v${bank.pe.policy.version}. Checks: ${ck(rg.checks)}. Externally shown: "${rg.external}"`,
+      rg.decision === 'ALLOW' ? 'Inspection' : 'Audit (SIEM)', 'simulated (enforced in code)', 4);
     return { rg, fwd, sess };
   }
   function* toAudit(reason) {
     yield step('siemfw', 'pass', 'SIEM firewall', 'decision + reason code', 'AUDIT (ONE-WAY)', 'Security events go up into the SIEM; nothing calls back into the DMZ.', 'SOC', 'simulated', 2);
     yield step('soc', 'review', 'SOC team', 'security event', 'ALERTED', reason, '-', 'simulated', 5);
   }
-  // ② AI DMZ checks, routed by the Request Gatekeeper's classification
+  // ② AI DMZ: Inspection → (Dry-run, MODIFY & bulk reads only) → Decision
   function* dmz(route, text, opts, mockLabel) {
     const c = E.classifyInjection(text, { forceMiss: !!opts.classifierMisses });
-    yield step('g1', 'pass', 'Gate 1 · content scan', 'request', 'PASSED', 'No file, no hidden layer, no active content.', 'Gate 2', 'simulated', 8);
     const v = c.label === 'block' ? 'block' : c.label === 'flag' ? 'flag' : 'pass';
-    yield step('g2', v, 'Gate 2 · AI classifiers', `"${text.slice(0, 60)}…"`, c.label === 'block' ? 'DETECTED · BLOCKED' : c.label === 'flag' ? 'FLAGGED' : 'ALLOWED', `Probabilistic score ${c.score}${c.hits.length ? ' (' + c.hits.join(', ') + ')' : ''}${opts.classifierMisses ? ' - simulated miss' : ''}. Scores are illustrative and can be wrong.`, c.label === 'block' ? 'Quarantine' : 'Risk router', 'simulated (probabilistic)', 25);
+    yield step('g1', v, 'Inspection', `"${text.slice(0, 60)}…"`, c.label === 'block' ? 'DETECTED · BLOCKED' : c.label === 'flag' ? 'FLAGGED' : 'PASSED',
+      `Content scan ok · injection classifier: probabilistic score ${c.score}${c.hits.length ? ' (' + c.hits.join(', ') + ')' : ''}${opts.classifierMisses ? ' - simulated miss' : ''}${route === 'smart' ? ' · security-LLM opinion for sensitive reads (probabilistic, no tools)' : ''}. Scores are illustrative.`, c.label === 'block' ? 'Evidence store' : route === 'deep' ? 'Dry-run' : 'Decision', 'simulated (probabilistic)', route === 'smart' ? 480 : 30);
     if (c.label === 'block') return 'blocked';
-    // lane chosen by the Request Gatekeeper's classification (the separate risk router was merged into it)
-    if (route === 'fast') yield step('fast', 'pass', 'Fast checks', `lane FAST (set by the Request Gatekeeper)`, 'PASSED', 'Rules + DLP.', 'Gate 4 · decision', 'simulated', 12);
-    if (route === 'smart') yield step('smart', 'pass', 'Security LLM', `lane SMART (set by the Request Gatekeeper)`, 'LOW RISK OPINION', 'Probabilistic opinion only. It has no banking tools and cannot authorize anything.', 'Gate 4 · decision', 'simulated (probabilistic)', 480);
-    if (route === 'deep') {
-      yield step('deep', 'go', 'Gate 3 · dry-run', `lane DEEP (set by the Request Gatekeeper)`, 'DRY-RUN', 'Estimates what the request WOULD do (blast radius) with mock tools and synthetic data. Advisory only - LLMs are non-deterministic, so this is not a security verdict.', 'Mock tools', 'simulated', 500);
-      yield step('synth', 'pass', 'Synthetic data', 'synthetic copies', 'READ', 'Synthetic records only.', 'Mock MCP', 'synthetic data', 200);
-      yield step('mock', 'pass', 'Mock MCP tools', mockLabel || 'mock tool call', 'SIMULATED', 'Nothing real happens. The blast-radius estimate is attached for the decision gate and the approver.', 'Gate 4 · decision', 'simulated', 250);
-    }
-    yield step('eval', 'pass', 'Gate 4 · decision', 'DMZ findings', opts.classifierMisses ? 'PROMOTE (MISSED)' : 'PROMOTE', `${opts.classifierMisses ? 'Simulated miss: nothing alarming found. ' : ''}One decision gate (evaluation + policy merged): the request may enter production. Actions are authorized later, by the Action Gatekeeper.`, 'Promotion', 'simulated', 3);
-    yield step('promo', 'pass', 'Promotion gateway', 'signed envelope', 'PROMOTED', 'Only inspected requests cross into production.', 'Production agent', 'simulated', 4);
+    if (route === 'deep') yield step('deep', 'go', 'Dry-run', mockLabel || 'mock tool call on synthetic data', 'DRY-RUN · BLAST RADIUS', 'MODIFY requests (and bulk reads) only: estimates what the action would do with mock tools and synthetic data. Advisory - not a security verdict.', 'Decision', 'simulated', 600);
+    yield step('eval', 'pass', 'Decision', 'DMZ findings', opts.classifierMisses ? 'PROMOTE (MISSED)' : 'PROMOTE', `${opts.classifierMisses ? 'Simulated miss: nothing alarming found. ' : ''}Promotes the request into production in a signed envelope. Banking actions are authorized later by the Action Gatekeeper.`, 'Production agent', 'simulated', 4);
     return 'promoted';
-  }
-  // ③ ACTION GATEKEEPER: every proposed tool call
+  }  // ③ ACTION GATEKEEPER: every proposed tool call
   function* action(bank, ctx, act, corr, nextOk) {
     const r = bank.actionGatekeeper.evaluate(ctx, act, corr);
     const a = act.tx || act.args || {};
-    const input = `${act.tool}(${Object.values(a).map((x) => (typeof x === 'number' ? fmt(x) : x)).join(', ')}${act.approvalId ? ', ' + act.approvalId : ''}) · actual category: ${r.category || '?'}`;
+    const input = `${act.tool}(${Object.values(a).map((x) => (typeof x === 'number' ? fmt(x) : x)).join(', ')}${act.approvalId ? ', ' + act.approvalId : ''}) · actual action: ${(r.group || '?').toUpperCase()} / ${r.category || '?'}`;
     yield step('tools', V[r.decision], 'Action Gatekeeper', input, r.decision,
       `${r.reasonCode}${r.changed ? ' - changed: ' + r.changed.join(', ') : ''}. Policy v${bank.pe.policy.version}. Checks: ${ck(r.checks)}. Externally shown: "${r.external}" (detail only in the internal security log).`,
       r.decision === 'ALLOW' ? nextOk : r.decision === 'REQUIRE_HUMAN_APPROVAL' ? 'Human approval' : r.decision === 'DENY' ? 'Audit (SIEM)' : 'Review queue', 'simulated (enforced in code)', 6);
@@ -362,13 +350,17 @@
         yield step('shield', 'ok', 'Agent SHIELD', rule.id, 'APPROVE (SECURITY TEAM)', `Approved by ${USERS.secops.label}.`, 'Staged deployment', 'simulated', 0);
         bank.shield.deploy(rule);
         yield step('siemfw', 'pass', 'SIEM firewall', `signed rule bundle ${rule.id}`, 'SIGNED UPDATE OUT', 'Only approved, signed updates leave the SIEM.', 'API proxy', 'simulated', 2);
-        yield step('proxy', 'ok', 'API proxy', `${rule.id} (staged)`, 'STAGED · MONITOR FIRST', 'Staging only - not the production WAF.', 'Monitoring', 'simulated', 3);
+        yield step('waf', 'ok', 'Gateway', `${rule.id} (staged)`, 'STAGED · MONITOR FIRST', 'Staging only, monitor-first - never an automatic production WAF change.', 'Monitoring', 'simulated', 3);
         bank.shield.monitor(rule);
         yield step('shield', 'flag', 'Agent SHIELD', `${rule.id} in monitoring`, 'MONITORING', `Auto-expires ${new Date(rule.expiresAt).toISOString().slice(0, 10)}; one-click rollback.`, '-', 'simulated', 0);
         return { bank, corr, kind: 'approved', stoppedBy: '- (rule lifecycle)', headline: `${rule.id}: proposal → test → human approval → staged → monitoring. It misses rephrased attacks - the Gatekeepers remain the enforcement point.`, rule, summary: null };
       },
     },
   };
+
+  // READ vs MODIFY group of each lab scenario (by what the user asked for)
+  const RW = { gkA: 'read', gkB: 'read', gkC: 'modify', gkD: 'read', gkE: 'modify', gkF: 'read', gkG: 'modify', gkH: 'read', gkK: 'modify', gkL: 'modify', labI: 'modify', labJ: null };
+  Object.entries(RW).forEach(([k, v]) => { if (SCEN[k]) SCEN[k].rw = v; });
 
   function runToEnd(id, opts, answers) {
     const gen = SCEN[id].run(opts || {});

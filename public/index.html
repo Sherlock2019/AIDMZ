@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261127-v3b">
+<link rel="stylesheet" href="styles.css?v=20261127-drag2">
 </head>
 <body>
 <header class="top">
@@ -30,6 +30,8 @@
   <aside class="col left">
     <div class="stage-title"><span class="num">1</span> Choose one or more requests</div>
     <div class="picks">
+      <button data-pick="read">All reads</button>
+      <button data-pick="modify">All modifies</button>
       <button data-pick="critical">All critical</button>
       <button data-pick="attacks">All attacks</button>
       <button data-pick="all">Everything</button>
@@ -85,15 +87,19 @@
       <div class="tb-scroll"><table class="trace"><thead><tr><th>#</th><th>Component</th><th>Input</th><th>Decision</th><th>Reason</th><th>Next action</th><th>Status</th></tr></thead><tbody id="traceBody"></tbody></table></div>
     </div>
     <div class="viewer" id="viewer">
-      <svg id="net" viewBox="0 -160 1620 940" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
+      <svg id="net" viewBox="0 -160 1340 940" preserveAspectRatio="xMidYMid meet" aria-label="Network diagram: internet, AI Bastion DMZ, bank production"></svg>
       <div class="banner" id="banner"></div>
+      <div class="layoutbar"><span>✥ drag the boxes to rearrange them (each stays in its zone)</span><button id="resetLayout" title="Restore the default layout">↺ Reset layout</button></div>
     </div>
     <div class="legend">
-      <span class="lg fast">FAST 20–100 ms · rules, DLP</span>
-      <span class="lg smart">SMART 0.2–1 s · security LLM</span>
-      <span class="lg deep">DEEP 2–10 s · shadow agent</span>
+      <span class="lg fast">READ · inspect → decide</span>
+      <span class="lg deep">MODIFY · inspect → dry-run → decide</span>
       <span class="lg block">BLOCK · as early as possible</span>
-      <span class="lg note">Latency budgets are engineering targets from the concept paper; all timings shown are illustrative estimates, not measurements.</span>
+      <span class="lg note">All timings shown are illustrative estimates, not measurements.</span>
+    </div>
+    <div class="pipes">
+      <div class="pipe read"><b>📖 READ pipeline · 4 steps</b> Gateway → <b>Request Gatekeeper</b> (routes) → Inspection → Decision → agent → Action Gatekeeper <i>read</i> checks (scope, ownership, volume) → RAG / core → Output check. Worst case: disclosure. Bulk reads take the MODIFY pipeline.</div>
+      <div class="pipe modify"><b>✏️ MODIFY pipeline · 5 steps</b> Gateway → <b>Request Gatekeeper</b> (routes, signs the intent ticket) → Inspection → <b>Dry-run</b> → Decision → agent → Action Gatekeeper <i>modify</i> checks (ticket, ownership, beneficiary, limits, confirmation) → <b>human approval</b> → core re-check. Worst case: money, records or permissions changed.</div>
     </div>
     <div class="legend flows">
       <span class="fl req">── request flow</span>
@@ -136,9 +142,9 @@
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="engine.js?v=20261127-v3b"></script>
-<script src="lab.js?v=20261127-v3b"></script>
-<script src="scenarios.js?v=20261127-v3b"></script>
-<script src="app.js?v=20261127-v3b"></script>
+<script src="engine.js?v=20261127-drag2"></script>
+<script src="lab.js?v=20261127-drag2"></script>
+<script src="scenarios.js?v=20261127-drag2"></script>
+<script src="app.js?v=20261127-drag2"></script>
 </body>
 </html>

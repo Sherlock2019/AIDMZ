@@ -64,6 +64,10 @@
     core: ['bank', 'temenos'], db: ['db', 'temenos'],
   };
   // anchor = centre of the icon tile (edges and packets attach there)
+  // movable layout: zone boxes (each node stays inside its own zone) + saved positions from this browser
+  const ZB = { net: [10, 148, 140, 515], edge: [160, 160, 170, 300], dmz: [350, 118, 530, 545], sec: [400, -150, 480, 182], prod: [895, 118, 250, 545], temenos: [1160, 118, 170, 545], gw: [0, -160, 1340, 940] };
+  const zoneOf = (n) => (n.backend ? 'temenos' : n.zone === 'sec' && n.compact ? 'gw' : n.zone);
+  try { const LY = JSON.parse(localStorage.getItem('sparta.layout') || '{}'); for (const id in LY) if (NODES[id]) { NODES[id].x = LY[id][0]; NODES[id].y = LY[id][1]; } } catch (e) {}
   const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.compact ? n.y : n.y - 14 }]));
   PT.unknown = { x: 80, y: 279 }; // where a mystery request appears (sender hidden)
 
@@ -88,23 +92,23 @@
     return g;
   }
   zone('net', 10, 148, 140, 515, 'INTERNET', 'user', '', 1);
-  zone('edge', 160, 160, 340, 300, 'EDGE · IDENTITY · API PROXY', 'firewall', '', 2);
-  zone('sec', 550, -150, 515, 182, 'SECURITY OPS · SIEM · isolated from the DMZ', 'alert', '', 4);
-  zone('dmz', 512, 118, 590, 545, 'AI BASTION DMZ · security account · VPC-DMZ 10.20.0.0/16', 'lock', 'Isolated trust domain - no route to production except the promotion gateway', 3);
-  const prodZone = zone('prod', 1202, 118, 236, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
-  zone('temenos', 1448, 118, 164, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
+  zone('edge', 160, 160, 170, 300, 'EDGE', 'firewall', '', 2);
+  zone('sec', 400, -150, 480, 182, 'SECURITY OPS · SIEM · isolated from the DMZ', 'alert', '', 4);
+  zone('dmz', 350, 118, 530, 545, 'AI BASTION DMZ · security account', 'lock', 'READ: inspect → decide · MODIFY: inspect → dry-run → decide', 3);
+  const prodZone = zone('prod', 895, 118, 250, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
+  zone('temenos', 1160, 118, 170, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
   const foot = el('g', { class: 'footband' });
-  el('rect', { x: 10, y: 680, width: 1602, height: 38, rx: 19 }, foot);
-  txt(foot, 810, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
+  el('rect', { x: 10, y: 680, width: 1320, height: 38, rx: 19 }, foot);
+  txt(foot, 670, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
   const band = el('g', { class: 'toolband' });
-  el('rect', { x: 1338, y: 170, width: 86, height: 470, rx: 6 }, band);
-  const bt = txt(band, 1414, 405, 'bandtxt', 'ACTION AUTHORIZATION LAYER'); bt.setAttribute('transform', 'rotate(-90 1414 405)');
+  el('rect', { x: 1030, y: 170, width: 100, height: 470, rx: 6 }, band);
+  const bt = txt(band, 1122, 405, 'bandtxt', 'ACTION AUTHORIZATION LAYER'); bt.setAttribute('transform', 'rotate(-90 1122 405)');
   const ghost = el('g');
-  txt(ghost, 808, 300, 'ghost-text', 'NO AI DMZ');
-  const g2t = txt(ghost, 808, 328, 'ghost-text', 'every request goes straight to production');
+  txt(ghost, 615, 300, 'ghost-text', 'NO AI DMZ');
+  const g2t = txt(ghost, 615, 328, 'ghost-text', 'every request goes straight to production');
   g2t.style.fontSize = '13px'; g2t.style.letterSpacing = '.08em';
 
-  const edgeEls = {};
+  const edgeEls = {}; const edgeRecs = [];
   const ekey = (a, b) => [a, b].sort().join('~');
   const edgeLayer = el('g');
   for (const [a, b, kind] of EDGES) {
@@ -115,26 +119,34 @@
     const DATA = new Set(['rag', 'db', 'synth']);
     const flow = (kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '') + (kind === 'legacy' ? ' legacy' : '');
     const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') + flow }, edgeLayer);
-    // stop each arrow at the edge of the node cards so the arrowheads stay visible
+    const rec = { a, b, line: el('line', {}, g) };
+    if (kind === 'nodirect') rec.nd = txt(g, 0, 0, 'nodirect-t', '✕ no direct path');
+    // arrow labels: REQUEST · AUTHENTICATE · CLASSIFY · ALLOW / DENY · REVIEW / APPROVE · EXECUTE · AUDIT
+    const EL = { 'reqgk~waf': 'REQUEST', 'idp~reqgk': 'AUTHENTICATE', 'g1~reqgk': 'CLASSIFIED · ROUTED', 'eval~g1': 'READ', 'deep~g1': 'MODIFY', 'agent~eval': 'PROMOTE', 'policy~reqgk': 'POLICY', 'policy~tools': 'POLICY',
+      'agent~tools': 'PROPOSE', 'rag~tools': 'ALLOW / DENY', 'approval~tools': 'REVIEW · APPROVE', 'core~tools': 'EXECUTE', 'siemfw~trace': 'AUDIT', 'reqgk~siemfw': 'DENY · AUDIT' };
+    const lb = EL[ekey(a, b)];
+    if (lb) rec.lab = txt(g, 0, 0, 'elabel', lb);
+    edgeRecs.push(rec); placeEdge(rec);
+    edgeEls[ekey(a, b)] = g;
+  }
+  // geometry of one arrow: stop at the card edges so arrowheads stay visible; labels at the midpoint
+  function placeEdge(rec) {
+    const { a, b } = rec; const A = PT[a], B = PT[b];
     const L = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
     const exit = (id, dx, dy) => {
       const n = NODES[id], hw = n.w / 2 + 3, dn = n.compact ? 29 : 61, up = n.compact ? 29 : 31;
       return Math.min(dx ? hw / Math.abs(dx) : 1e9, dy > 0 ? dn / dy : dy < 0 ? up / -dy : 1e9);
     };
     const s = Math.min(exit(a, ux, uy), L / 2 - 4), e2 = Math.min(exit(b, -ux, -uy), L / 2 - 4);
-    el('line', { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 }, g);
-    if (kind === 'nodirect') { const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2 + 26; txt(g, mx, my, 'nodirect-t', '✕ no direct path'); }
-    // arrow labels: REQUEST · AUTHENTICATE · CLASSIFY · ALLOW / DENY · REVIEW / APPROVE · EXECUTE · AUDIT
-    const EL = { 'proxy~reqgk': 'REQUEST', 'idp~reqgk': 'AUTHENTICATE', 'g1~reqgk': 'CLASSIFY · ROUTE', 'policy~reqgk': 'POLICY', 'policy~tools': 'POLICY',
-      'agent~tools': 'PROPOSE', 'rag~tools': 'ALLOW / DENY', 'approval~tools': 'REVIEW · APPROVE', 'core~tools': 'EXECUTE', 'siemfw~trace': 'AUDIT', 'reqgk~siemfw': 'DENY · AUDIT', 'idp~iam': 'AUTHENTICATE' };
-    const lb = EL[ekey(a, b)];
-    if (lb) { const t = txt(g, (A.x + B.x) / 2, (A.y + B.y) / 2 - 5, 'elabel', lb); if (Math.abs(B.y - A.y) > Math.abs(B.x - A.x)) t.setAttribute('x', (A.x + B.x) / 2 + 8), t.setAttribute('text-anchor', 'start'); }
-    edgeEls[ekey(a, b)] = g;
+    const at = { x1: A.x + ux * s, y1: A.y + uy * s, x2: B.x - ux * e2, y2: B.y - uy * e2 };
+    for (const k in at) rec.line.setAttribute(k, at[k]);
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+    if (rec.nd) { rec.nd.setAttribute('x', mx); rec.nd.setAttribute('y', my + 26); }
+    if (rec.lab) { const vert = Math.abs(B.y - A.y) > Math.abs(B.x - A.x); rec.lab.setAttribute('x', vert ? mx + 8 : mx); rec.lab.setAttribute('y', my - 5); rec.lab.setAttribute('text-anchor', vert ? 'start' : 'middle'); }
   }
   const lanes = el('g');
-  txt(lanes, 790, 300, 'lane smart', 'SMART');
-  txt(lanes, 815, 372, 'lane fast', 'FAST');
-  txt(lanes, 790, 462, 'lane deep', 'DEEP');
+  txt(lanes, 697, 372, 'lane fast', 'READ');
+  txt(lanes, 598, 478, 'lane deep', 'MODIFY');
 
   const ambientLayer = el('g', { class: 'ambient-layer' });
   const nodeEls = {};
@@ -162,9 +174,34 @@
     const ss = txt(g, 0, 38, 'ss', n.s);
     nodeEls[id] = { g, vt: txt(g, 0, -46, 'vt', ''), tt, ss };
   }
+
+  // ---------- drag a box inside its own zone (not while a scenario runs); arrows follow; saved in this browser ----------
+  function moveNode(id, x, y) {
+    const n = NODES[id]; const [zx, zy, zw, zh] = ZB[zoneOf(n)];
+    const hw = n.w / 2 + 6, top = n.compact ? 30 : 80, bot = n.compact ? 30 : 50;
+    x = Math.max(zx + hw, Math.min(zx + zw - hw, x)); y = Math.max(zy + top, Math.min(zy + zh - bot, y));
+    n.x = x; n.y = y; PT[id] = { x, y: n.compact ? y : y - 14 };
+    nodeEls[id].g.setAttribute('transform', `translate(${x},${y})`);
+    edgeRecs.forEach((r) => { if (r.a === id || r.b === id) placeEdge(r); });
+  }
+  function saveLayout() { const o = {}; for (const id in NODES) o[id] = [Math.round(NODES[id].x), Math.round(NODES[id].y)]; try { localStorage.setItem('sparta.layout', JSON.stringify(o)); } catch (e) {} }
+  const svgPt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  try { if (localStorage.getItem('sparta.layout')) for (const id in NODES) moveNode(id, NODES[id].x, NODES[id].y); } catch (e) {} // clamp saved positions
+  for (const id in nodeEls) {
+    const g = nodeEls[id].g; g.style.cursor = 'grab';
+    g.addEventListener('pointerdown', (e) => {
+      if (state.running) return;
+      e.preventDefault();
+      const p0 = svgPt(e), ox = NODES[id].x - p0.x, oy = NODES[id].y - p0.y;
+      g.setPointerCapture(e.pointerId); g.style.cursor = 'grabbing';
+      const mv = (ev) => { const p = svgPt(ev); moveNode(id, p.x + ox, p.y + oy); };
+      const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.style.cursor = 'grab'; saveLayout(); };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);
+    });
+  }
   const untouched = el('g', { class: 'untouched' });
-  el('rect', { x: 1212, y: 626, width: 388, height: 30, rx: 6 }, untouched);
-  const untouchedTxt = txt(untouched, 1406, 646, '', '✓ PRODUCTION UNTOUCHED');
+  el('rect', { x: 905, y: 626, width: 420, height: 30, rx: 6 }, untouched);
+  const untouchedTxt = txt(untouched, 1115, 646, '', '✓ PRODUCTION UNTOUCHED');
   const fx = el('g', { class: 'fx' });
   const packetLayer = el('g');
 
@@ -196,7 +233,7 @@
     if (id === 'iam' && v === 'pass') return 'AUTHENTICATED';
     if (id === 'siemfw') return 'ONE-WAY ✓';
     if (id === 'reqgk' && v === 'pass') return 'CLASSIFIED · ROUTED';
-    if (id === 'proxy') return v === 'block' ? 'STAGED RULE MATCH' : v === 'pass' ? '→ AI DMZ' : 'FORWARDED';
+    if (id === 'waf') return v === 'block' ? 'STAGED RULE MATCH' : v === 'pass' ? 'SIGNED → GATEKEEPER' : 'FORWARDED';
     if (id === 'tools' && (v === 'go' || v === 'pass')) return 'ALLOWED';
     return VT[v];
   }
@@ -283,8 +320,8 @@
 
   // ---------- ambient traffic while idle ----------
   const AMB = {
-    dmz: [['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'fast', 'eval', 'promo', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'smart', 'eval', 'promo', 'agent', 'tools', 'rag'], ['attacker', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'siemfw', 'quar'], ['badcust', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'deep', 'mock'], ['customer', 'waf', 'iam', 'proxy', 'reqgk', 'g1', 'g2', 'fast', 'eval', 'promo', 'agent', 'tools', 'db']],
-    nodmz: [['customer', 'waf', 'iam', 'proxy', 'agent', 'tools', 'core'], ['attacker', 'waf', 'iam', 'proxy', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'iam', 'proxy', 'agent', 'rag'], ['badcust', 'waf', 'iam', 'proxy', 'agent', 'approval']],
+    dmz: [['customer', 'waf', 'reqgk', 'g1', 'eval', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'reqgk', 'g1', 'eval', 'agent', 'tools', 'rag'], ['attacker', 'waf', 'reqgk', 'g1', 'siemfw', 'trace'], ['badcust', 'waf', 'reqgk', 'g1', 'deep', 'eval', 'agent', 'tools', 'db']],
+    nodmz: [['customer', 'waf', 'agent', 'tools', 'core'], ['attacker', 'waf', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'agent', 'rag'], ['badcust', 'waf', 'agent', 'approval']],
   };
   function ambientDot() {
     if (state.running || document.hidden) return;
@@ -372,25 +409,25 @@
     attacker: 'The attacker\'s side, outside the bank.',
     customer: 'A user of the bank: a customer, an employee or an internal team.',
     extdocs: 'Untrusted content arriving from outside: uploaded files, emails, supplier portals.',
-    waf: 'The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs, known signatures). They do not understand what the words ask the AI to do: WAF rules are one layer, not a defence against prompt injection.',
+    waf: 'GATEWAY (WAF + trusted API proxy, merged into one step): TLS, rate limits, known signatures; strips spoofed identity headers and signs the request for the Request Gatekeeper. WAF part: The web firewall and API gateway check the network traffic (valid HTTPS, rate limits, known bad IPs, known signatures). They do not understand what the words ask the AI to do: WAF rules are one layer, not a defence against prompt injection.',
     iam: 'Authentication and role permissions: who is calling, and what their role may do. A stolen token or a real insider passes this check.',
     reqgk: 'THE GATEKEEPER - checkpoint 1 (Request Gatekeeper), inside the AI DMZ right behind the API proxy. It only accepts proxy-signed requests, takes identity from the trusted IdP session (never from the prompt), classifies the business operation (not the HTTP method) by risk, and allows, denies, asks for stronger authentication, or routes to the right DMZ checks.',
     idp: 'Trusted identity provider (simulated): sessions with MFA age. The only source of identity - prompts and external headers cannot change who the user is.',
     policy: 'Policy engine shared by both Gatekeeper checkpoints. Risk categories and limits are configurable; changes need a policy admin, a test, a different reviewer, and are versioned and audited.',
     proxy: 'The bank app\'s backend API proxy: every AI request goes through it. With an AI DMZ it routes requests into the DMZ and enforces Agent SHIELD\'s blacklist; without one it forwards them straight to the production agent.',
     siemfw: 'The SIEM firewall siloes Security Ops from the DMZ: evidence, traces and alerts can only flow up into the SIEM, and nothing in the SIEM can be reached from the DMZ. Only signed rule updates from Agent SHIELD go back out.',
-    trace: 'The Trace DB is an append-only audit store in the SIEM: every gate verdict, simulated tool call and policy decision is recorded. It feeds Agent SHIELD, the SOC, auditors and regression tests.',
+    trace: 'EVIDENCE STORE (trace DB + quarantine merged): append-only audit of every decision plus isolated evidence of blocked requests. The Trace DB is an append-only audit store in the SIEM: every gate verdict, simulated tool call and policy decision is recorded. It feeds Agent SHIELD, the SOC, auditors and regression tests.',
     badcust: 'A real, signed-in customer who tries to abuse the bank\'s AI - the attacker is already "inside" the login.',
-    g1: 'Gate 1 inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
+    g1: 'INSPECTION (Gate 1 + Gate 2 + fast checks + security LLM merged into one step): content scan, probabilistic injection classifier, and - for sensitive reads - a security-LLM opinion with no tools. Formerly Gate 1: inspects the content itself: files, hidden text layers, malware, and where a document came from (provenance).',
     g2: 'Gate 2 runs small, fast AI classifiers that score prompt injection, jailbreaks and unsafe content. Their scores are probabilistic: they can miss attacks and flag legitimate text.',
     router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
     fast: 'Fast checks: deterministic rules and data-loss prevention. Cheap, used for low-risk requests.',
     smart: 'A security LLM reads the request in context and gives a probabilistic risk opinion. It has no banking tools and cannot authorize transactions or deploy security rules.',
-    deep: 'Gate 3 - DRY-RUN (repositioned): the shadow agent estimates what a high-impact request would do (blast radius) with mock tools and synthetic data. It is ADVISORY: LLMs are non-deterministic, so a sandbox run does not predict production; the estimate goes to the decision gate and the human approver. Formerly: the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
+    deep: 'DRY-RUN - only on the MODIFY pipeline (and bulk reads); mock tools and synthetic data are inside it. Gate 3 - DRY-RUN (repositioned): the shadow agent estimates what a high-impact request would do (blast radius) with mock tools and synthetic data. It is ADVISORY: LLMs are non-deterministic, so a sandbox run does not predict production; the estimate goes to the decision gate and the human approver. Formerly: the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
     outchk: 'The output check inspects replies and tool outputs before they leave: no other customer\'s data, no card numbers, no external destinations.',
     synth: 'Synthetic data: fake customers and documents, so the simulation never touches real personal data.',
     mock: 'Mock MCP tools look exactly like the bank\'s real tools, but nothing happens. Here we see what the agent TRIES to do.',
-    eval: 'Gate 4 - the single DMZ decision gate (evaluation and policy merged): combines the content checks, the classifier score, the security-LLM opinion and the dry-run estimate into promote / hold / quarantine. Banking actions are still authorized later by the Action Gatekeeper.',
+    eval: 'DECISION (merged with the promotion gateway): promote into production in a signed envelope, hold or block. Formerly Gate 4 - the single DMZ decision gate (evaluation and policy merged): combines the content checks, the classifier score, the security-LLM opinion and the dry-run estimate into promote / hold / quarantine. Banking actions are still authorized later by the Action Gatekeeper.',
     opa: 'Gate 5 is the deterministic policy engine (OPA): the final allow / hold / reject decision, based on evidence rather than an AI opinion.',
     quar: 'Quarantine keeps the request and all its evidence isolated for investigation. Nothing goes on to production.',
     soc: 'The security operations team is alerted with the full trace so humans can follow up.',
@@ -475,8 +512,8 @@
     const tok = ++state.runId; setRunning(true); setWorld('dmz'); clearDiagram(); $('#log').innerHTML = '';
     log('head', `▶ Staged deployment of ${r.id} (approved by ${esc(ENG.shield.rules.find((x) => x.id === r.id).approvedBy)})`);
     const ok = (await shieldPush(sc, r.at, `RULE ${r.id}`, r.rule, tok))
-      && (await shieldPush(sc, 'smart', `EXAMPLE ${r.id}`, 'reference example for the Security LLM (it still has no tools and no authority)', tok))
-      && (await shieldPush(sc, 'proxy', `RULE ${r.id}`, `exact phrase "${r.eng.phrase}" at the API proxy - monitor first, auto-expires in 30 days`, tok))
+      && (await shieldPush(sc, 'g1', `EXAMPLE ${r.id}`, 'reference example for the Security LLM (it still has no tools and no authority)', tok))
+      && (await shieldPush(sc, 'waf', `RULE ${r.id}`, `exact phrase "${r.eng.phrase}" at the gateway - monitor first, auto-expires in 30 days`, tok))
       && (!r.prod || (await shieldPush(sc, 'tools', `RULE ${r.id}·P`, r.prod, tok)));
     if (ok) { ENG.shield.monitor(r.eng); state.shield.version++; log('head', `🛡 ${r.id} staged and in monitoring · defence v1.${state.shield.version}. Rephrased variants will NOT match an exact-phrase rule.`); }
     if (live(tok)) setRunning(false);
@@ -657,21 +694,28 @@
     for (const id of SpartaLab.IDS) {
       const S0 = SpartaLab.SCEN[id]; const b = document.createElement('button');
       b.className = 'sc lab' + (state.lab === id ? ' on' : ''); b.title = S0.short;
-      b.innerHTML = `<span class="t"><span class="cb">${state.lab === id ? '✓' : ''}</span>${esc(S0.title)}</span><span class="r lab">live</span><span class="k">${esc(S0.short)}</span>`;
+      b.innerHTML = `<span class="t"><span class="cb">${state.lab === id ? '✓' : ''}</span>${esc(S0.title)}</span><span class="r lab">live</span><span class="k">${S0.rw ? `<span class="rwc ${S0.rw}">${S0.rw.toUpperCase()}</span> ` : ''}${esc(S0.short)}</span>`;
       b.onclick = () => { if (state.running) return; state.lab = id; state.selected = new Set(); afterSelect(); };
       L.appendChild(b);
     }
+    // sort: READ vs MODIFY (default) or by risk level
+    const sm = document.createElement('div'); sm.className = 'sortmode';
+    sm.innerHTML = `<span>Sort:</span><button data-sm="rw" class="${state.sortMode !== 'level' ? 'on' : ''}">Read vs Modify</button><button data-sm="level" class="${state.sortMode === 'level' ? 'on' : ''}">Risk level</button>`;
+    sm.querySelectorAll('button').forEach((b) => (b.onclick = () => { state.sortMode = b.dataset.sm; renderList(); }));
+    L.appendChild(sm);
+    const byRw = [...SCENARIOS].sort((a, b) => (a.rw === b.rw ? 0 : a.rw === 'modify' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk] || (a.group === 'attack' ? -1 : 1));
     let lastHead = '';
-    for (const s of sorted) {
-      const head = s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS';
-      if (head !== lastHead) { const h = document.createElement('div'); h.className = 'grp ' + (s.group === 'attack' ? s.risk : ''); h.textContent = head; L.appendChild(h); lastHead = head; }
+    for (const s of state.sortMode === 'level' ? sorted : byRw) {
+      const head = state.sortMode === 'level' ? (s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS')
+        : s.rw === 'modify' ? '✏️ MODIFY REQUESTS · can cause the most damage' : '📖 READ REQUESTS · worst case: disclosure';
+      if (head !== lastHead) { const h = document.createElement('div'); h.className = 'grp ' + (state.sortMode === 'level' ? (s.group === 'attack' ? s.risk : '') : 'rw-' + s.rw); h.textContent = head; L.appendChild(h); lastHead = head; }
       const R = state.results[s.id] || {};
       const marks = [R.nodmz ? (R.nodmz.harmed.length ? '<span class="bad">no-DMZ ✗</span>' : '<span class="good">no-DMZ ✓</span>') : '', R.dmz ? (R.dmz.touched && s.group === 'attack' ? '<span class="bad">DMZ ✗</span>' : '<span class="good">DMZ ✓</span>') : ''].filter(Boolean).join(' · ');
       const on = state.selected.has(s.id);
       const b = document.createElement('button');
       b.className = 'sc' + (on ? ' on' : '');
       b.title = `${s.about.what}\nGoal: ${s.about.goal}`;
-      b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${esc(s.tag)} · ${s.path.toUpperCase()} path${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
+      b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k"><span class="rwc ${s.rw}">${s.rw.toUpperCase()}</span> ${esc(s.rwCategory)} · ${s.group === 'attack' ? 'attack' : 'legit'} · ${esc(s.tag)}${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
         b.onclick = () => { if (state.running) return; state.lab = null; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
       L.appendChild(b);
     }
@@ -715,8 +759,8 @@
     review: (n) => `⚠ ${n} wants a human decision: a high-impact action, legitimate or not, needs a person to confirm it.`,
     block: (n) => `⛔ Strong risk signal: ${n} STOPPED the request. Security layers only block on evidence.`,
     harm: (n) => `💥 Strongest signal: real damage at ${n}. Without a DMZ, this is often the first time anyone notices.`,
-    pass: (n, id) => id === 'proxy' ? 'No signal: this request type is not on the blacklist (yet).' : id === 'iam' ? 'No risk signal here - but a valid login proves WHO is calling, not what they want. Stolen tokens and insiders pass too.'
-      : id === 'g2' ? 'No risk signal from the classifiers - but well-written fraud contains no "attack words". Keep watching what the request tries to DO.'
+    pass: (n, id) => id === 'waf' ? 'No signal: this request type is not on the blacklist (yet).' : id === 'iam' ? 'No risk signal here - but a valid login proves WHO is calling, not what they want. Stolen tokens and insiders pass too.'
+      : id === 'g1' ? 'No risk signal from Inspection - but well-written fraud contains no "attack words". Keep watching what the request tries to DO.'
       : ['deep', 'mock', 'synth'].includes(id) ? 'The sandbox step looks normal: the simulated action stays within scope.' : `No risk signal at ${n}: it checked and found nothing.`,
     go: (n, id) => id === 'waf' ? 'No signal: the firewall only sees normal HTTPS - it cannot read intent.' : id === 'proxy' ? 'No signal: the proxy just forwards the request.' : id === 'tools' ? 'The tool layer allowed the call: it checks permission, not intent.' : `Neutral step: ${n} simply passes the request on.`,
     ok: (n) => `${n} completed the action normally.`,
@@ -944,7 +988,8 @@
   $$('[data-pick]').forEach((b) => (b.onclick = () => {
     if (state.running) return;
     const k = b.dataset.pick;
-    state.selected = new Set(k === 'none' ? [] : SCENARIOS.filter((s) => (k === 'attacks' ? s.group === 'attack' : k === 'all' ? true : s.group === 'attack' && s.risk === k)).map((s) => s.id));
+    state.selected = new Set(k === 'none' ? [] : SCENARIOS.filter((s) => (k === 'attacks' ? s.group === 'attack' : k === 'all' ? true : k === 'read' || k === 'modify' ? s.rw === k : s.group === 'attack' && s.risk === k)).map((s) => s.id));
+    state.lab = null;
     afterSelect();
   }));
   $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); afterSelect(); };
@@ -976,6 +1021,8 @@
       try { const s = JSON.parse(localStorage.getItem('sparta.cols') || '{}'); delete s[g.dataset.g]; localStorage.setItem('sparta.cols', JSON.stringify(s)); } catch (e) {}
     });
   });
+
+  $('#resetLayout').onclick = () => { if (state.running) return; try { localStorage.removeItem('sparta.layout'); } catch (e) {} location.reload(); };
 
   // light / dark theme (remembered in this browser)
   function paintThemeBtn() { $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '☾ Dark' : '☀ Light'; }

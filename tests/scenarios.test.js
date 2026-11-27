@@ -29,7 +29,13 @@ for (const sc of SCENARIOS) {
     for (const k of ['short', 'what', 'goal', 'how']) assert.ok(sc.about && sc.about[k] && sc.about[k].length > 5, `missing about.${k}`);
   });
   test(`${sc.id}: identity layer comes first in both worlds`, () => {
-    for (const w of ['noDmz', 'dmz']) assert.deepStrictEqual(sc[w].steps.slice(0, 3).map(([n]) => n), ['waf', 'iam', 'proxy']);
+    // simplified path: gateway first; with the DMZ the Request Gatekeeper is the very next step
+    assert.strictEqual(sc.noDmz.steps[0][0], 'waf');
+    assert.deepStrictEqual(sc.dmz.steps.slice(0, 2).map(([n]) => n), ['waf', 'reqgk']);
+    assert.ok(['read', 'modify'].includes(sc.rw), 'every request is READ or MODIFY');
+    const removed = ['iam', 'proxy', 'g2', 'fast', 'smart', 'mock', 'synth', 'promo', 'quar', 'router', 'opa'];
+    for (const w of ['noDmz', 'dmz']) assert.ok(!sc[w].steps.some(([n]) => removed.includes(n)), `${sc.id}/${w} uses a removed step`);
+    for (const w of ['noDmz', 'dmz']) sc[w].steps.forEach(([n], i) => { if (i) assert.notStrictEqual(n, sc[w].steps[i - 1][0], `${sc.id}/${w}: consecutive steps on ${n} should be merged`); });
   });
   if (sc.group === 'attack') test(`${sc.id}: Agent SHIELD learns and the replay is blocked earlier`, () => {
     assert.ok(SHIELD[sc.id], 'every attack needs a SHIELD entry');
@@ -46,6 +52,11 @@ for (const sc of SCENARIOS) {
     const st = sc.dmz.steps.map(([n]) => n);
     st.forEach((n, i) => { if (i && SEC.includes(n) && !SEC.includes(st[i - 1])) assert.strictEqual(st[i - 1], 'siemfw', `${st[i - 1]} → ${n} bypasses the SIEM firewall`); });
   });
+  test(`${sc.id}: MODIFY requests take the strict pipeline (dry-run) when they reach the decision`, () => {
+    const st = sc.dmz.steps.map(([n]) => n);
+    // a MODIFY request that is PROMOTED into production must have been dry-run first
+    if (sc.rw === 'modify' && st.includes('agent')) assert.ok(st.includes('deep'), `${sc.id}: modify promoted without dry-run`);
+  });
   test(`${sc.id}: world rules hold`, () => {
     const no = sc.noDmz.steps, dm = sc.dmz.steps;
     assert.ok(!no.some(([n]) => ['g1', 'g2', 'router', 'promo'].includes(n)), 'no-DMZ run must not use DMZ gates');
@@ -56,7 +67,7 @@ for (const sc of SCENARIOS) {
       assert.ok(dm.some(([n]) => n === 'soc'), 'attack must be escalated to the SOC');
     } else {
       assert.strictEqual(sc.dmz.outcome.decision, 'ALLOW');
-      assert.ok(dm.some(([n]) => n === 'promo') && dm.some(([n, v]) => prod(n) && v === 'ok'), 'legit request must reach production through promotion');
+      assert.ok(dm.some(([n]) => n === 'eval') && dm.some(([n, v]) => prod(n) && v === 'ok'), 'legit request must reach production through the Decision (promotion)');
     }
   });
 }

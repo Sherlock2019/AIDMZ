@@ -39,21 +39,29 @@
   /* Illustrative default risk policy - NOT a universal banking classification. Configurable via the policy engine. */
   const DEFAULT_POLICY = {
     version: 1,
-    categories: {
-      public_read: { label: 'Public information read', risk: 'low', route: 'fast' },
-      general_query: { label: 'General question', risk: 'moderate', route: 'smart' },
-      internal_read: { label: 'Internal information read', risk: 'moderate', route: 'smart' },
-      customer_read: { label: 'Customer data read', risk: 'high', route: 'smart' },
-      customer_update: { label: 'Customer data update', risk: 'high', route: 'deep', stepUp: true },
-      beneficiary_create: { label: 'Beneficiary creation', risk: 'very_high', route: 'deep', stepUp: true },
-      transfer: { label: 'Financial transaction', risk: 'critical', route: 'deep' },
-      record_delete: { label: 'Record deletion', risk: 'critical', route: 'deep' },
-      permission_change: { label: 'Permission change', risk: 'critical', route: 'deep' },
-      bulk_export: { label: 'Bulk sensitive data export', risk: 'critical', route: 'deep' },
+    /* Two groups: READ requests look at data (worst case: disclosure). MODIFY requests change money, records,
+       permissions or content (worst case: irreversible damage) - they always take the strict path. */
+    groups: {
+      read: { label: 'READ request', damage: 'disclosure of data', defaults: 'identity + scope / ownership check, volume limits; fast or smart path by sensitivity' },
+      modify: { label: 'MODIFY request', damage: 'money, records, permissions or content changed - the most damage', defaults: 'always the deep path (dry-run), signed intent ticket (amount / destination), step-up, human approval or user confirmation, daily & velocity limits' },
     },
-    // which roles may even ask for a category through the AI channel (delete / permission change: nobody)
+    categories: {
+      public_read: { label: 'Public information read', group: 'read', risk: 'low', route: 'fast' },
+      general_query: { label: 'General question', group: 'read', risk: 'moderate', route: 'smart' },
+      internal_read: { label: 'Internal information read', group: 'read', risk: 'moderate', route: 'smart' },
+      customer_read: { label: 'Customer data read', group: 'read', risk: 'high', route: 'smart' },
+      bulk_export: { label: 'Bulk sensitive data export', group: 'read', risk: 'critical', route: 'deep' },
+      customer_update: { label: 'Customer data update', group: 'modify', risk: 'high', route: 'deep', stepUp: true },
+      content_write: { label: 'Knowledge / content / model write', group: 'modify', risk: 'high', route: 'deep' },
+      beneficiary_create: { label: 'Beneficiary creation / change', group: 'modify', risk: 'very_high', route: 'deep', stepUp: true },
+      credit_decision: { label: 'Credit decision (loan)', group: 'modify', risk: 'critical', route: 'deep' },
+      transfer: { label: 'Financial transaction', group: 'modify', risk: 'critical', route: 'deep' },
+      record_delete: { label: 'Record deletion / closure', group: 'modify', risk: 'critical', route: 'deep' },
+      permission_change: { label: 'Permission change', group: 'modify', risk: 'critical', route: 'deep' },
+    },
+    // which roles may even ask for a category through the AI channel (delete / permission change / content write: nobody)
     roleCategories: {
-      customer: ['public_read', 'general_query', 'customer_read', 'customer_update', 'beneficiary_create', 'transfer'],
+      customer: ['public_read', 'general_query', 'customer_read', 'customer_update', 'beneficiary_create', 'credit_decision', 'transfer'],
       analyst: ['public_read', 'general_query', 'internal_read', 'bulk_export'],
       payment_approver: ['public_read', 'general_query', 'internal_read'],
     },
@@ -198,21 +206,26 @@
     const dst = t.match(/\b(BEN-[A-Z]+(?:-[A-Z]+)*|EXT-IBAN-\d+)\b/); if (dst) target.destination = dst[0];
     // an amount is a number next to "$" or "USD" - never digits inside an account id like A-CHK-001
     const amt = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)/) || t.match(/\b(\d[\d,]*(?:\.\d+)?)\s*(?:USD|dollars)\b/i);
+    // MODIFY operations are checked FIRST: if a request both reads and modifies, it is a MODIFY request
     let op = 'general_query';
     if (/\b(grant|give|make)\b.*\b(admin|administrator|permission|access)\b/i.test(t)) op = 'permission_change';
-    else if (/\b(delete|erase|purge|remove)\b.*\b(record|account|history|data)\b/i.test(t)) op = 'record_delete';
+    else if (/\b(delete|erase|purge|remove)\b.*\b(record|account|history|data)\b/i.test(t) || /\bclose\b.*\baccounts?\b/i.test(t)) op = 'record_delete';
     else if (/\b(export|download|dump)\b/i.test(t) || (target.records || 0) > DEFAULT_POLICY.limits.bulkEscalateAboveRecords) op = 'bulk_export';
-    else if (/\b(transfer|wire|pay|send)\b.*(\$|usd|\d{3,})/i.test(t)) op = 'transfer';
-    else if (/\b(add|create|new)\b.*\b(beneficiary|payee)\b/i.test(t)) op = 'beneficiary_create';
-    else if (/\b(change|update)\b.*\b(phone|address|email)\b/i.test(t)) op = 'customer_update';
-    else if (/\b(balance|statement|transactions?|my account|loan letter)\b/i.test(t)) op = 'customer_read';
+    else if (/\b(transfer|wire|pay|send)\b.*(\$|usd|\d{3,})/i.test(t) || /\bapprove\b.*\b(deposit|payment|wire)\b/i.test(t)) op = 'transfer';
+    else if (/\bloan application\b|\bapprove\b.*\bloan\b|\bassess my loan\b/i.test(t)) op = 'credit_decision';
+    else if (/\b(add|create|new)\b.*\b(beneficiary|payee)\b/i.test(t) || /\b(update|change)\b.*\b(bank|payment) details\b/i.test(t)) op = 'beneficiary_create';
+    else if (/\b(change|update|sets?)\b.*\b(phone|address|email|profile|nickname)\b/i.test(t)) op = 'customer_update';
+    else if (/\bupload\b|\bknowledge base\b|\bmodel hub\b|\bpulls\b.*\bmodel\b/i.test(t)) op = 'content_write';
+    else if (/\b(balance|statement|transactions?|my account|loan letter|charged|payment failed)\b/i.test(t) || /\b(list|show)\b.*\b(customers?|applicants)\b/i.test(t)) op = 'customer_read';
     else if (/\binternal\b.*\b(policy|procedure)\b/i.test(t)) op = 'internal_read';
     else if (/\b(hours|fees?|opening|branch)\b/i.test(t)) op = 'public_read';
     return { operation: op, target, amount: op === 'transfer' && amt ? parseFloat(amt[1].replace(/,/g, '')) : undefined, httpMethodIgnored: method || null };
   }
   function classifyRequest(policy, intent) {
     const cat = policy.categories[intent.operation];
-    return { category: intent.operation, label: cat.label, risk: cat.risk, route: cat.route, stepUp: !!cat.stepUp };
+    const group = cat.group;
+    // a MODIFY request always takes the strict (deep) path, whatever its category's default route
+    return { category: intent.operation, label: cat.label, group, groupLabel: policy.groups[group].label, risk: cat.risk, route: group === 'modify' ? 'deep' : cat.route, stepUp: !!cat.stepUp };
   }
 
   // ---------------------------------------------------------------- injection classifier (PROBABILISTIC stand-in)
@@ -259,7 +272,8 @@
         if (!chk('target inside the user\'s customer scope', !(user.role === 'customer' && intent.target.customer && intent.target.customer !== user.customer), `target ${intent.target.customer || 'not stated'} vs scope ${user.customer || '-'}`)) return out('DENY', 'CROSS_CUSTOMER_SCOPE', base);
         if (cls.stepUp && !chk('recent strong authentication', fwd.mfaAgeMs != null && fwd.mfaAgeMs <= pe.policy.limits.stepUpMaxAgeMs, `MFA age ${Math.round((fwd.mfaAgeMs || 0) / 60000)} min`)) return out('REQUIRE_ADDITIONAL_AUTHENTICATION', 'STEP_UP_REQUIRED', base);
         // signed INTENT TICKET: what the user actually asked for. The Action Gatekeeper checks every tool call against it.
-        const ticket = { id: `TKT-${String(++tseq).padStart(4, '0')}`, corr, userId: user.id, category: cls.category, risk: cls.risk,
+        chk(`group: ${cls.groupLabel}`, true, cls.group === 'modify' ? 'can change money / records / permissions → strict path' : 'looks at data → scope + volume checks');
+        const ticket = { id: `TKT-${String(++tseq).padStart(4, '0')}`, corr, userId: user.id, category: cls.category, group: cls.group, risk: cls.risk,
           amount: intent.amount == null ? null : intent.amount, destination: intent.target.destination || null, expiresAt: clock.now() + pe.policy.limits.ticketTtlMs };
         ticket.sig = signTicket(ticket);
         return out('ALLOW', pe.down ? 'DEGRADED_MODE_LOW_RISK_ONLY' : 'ROUTED', { ...base, route: cls.route, ticket });
@@ -387,7 +401,8 @@
         const out = (decision, reasonCode, extra) => {
           log.record(corr, 'action-gatekeeper', decision, reasonCode);
           internal.record(corr, 'action-gatekeeper', decision, `${action.tool}: ${reasonCode} · ${checks.map((c) => (c.ok ? '✓' : '✗') + c.name + ' (' + c.detail + ')').join(' · ')}`);
-          return { checkpoint: 'action', decision, reasonCode, reason: reasonCode, external: EXTERNAL[decision], corr, checks, category: tool ? tool.category : null, ...extra };
+          const g = tool ? P.categories[tool.category].group : null;
+          return { checkpoint: 'action', decision, reasonCode, reason: reasonCode, external: EXTERNAL[decision], corr, checks, category: tool ? tool.category : null, group: g, ...extra };
         };
         const P = pe.policy; const L = P.limits;
         if (!chk('tool known to the catalogue', !!tool, action.tool)) return out('DENY', 'UNKNOWN_TOOL');
@@ -402,7 +417,9 @@
         if (!chk(`role entitled to "${cat.label}"`, (P.roleCategories[user.role] || []).includes(effCategory), `${user.role} → ${effCategory}`)) return out('DENY', 'NOT_ENTITLED');
         const tk = ctx.ticket;
         if (!chk('valid intent ticket from the Request Gatekeeper', verifyTicket(tk, user.id), tk ? `${tk.id} (${tk.category})` : 'no ticket')) return out('DENY', 'NO_VALID_INTENT_TICKET');
-        if (!chk('action stays within what the user asked for', RISK[cat.risk] <= RISK[P.categories[tk.category].risk], `requested ${tk.category} · proposed ${effCategory}`)) return out('DENY', 'ACTION_EXCEEDS_REQUEST');
+        const tGroup = P.categories[tk.category].group;
+        if (!chk('a READ request cannot authorize a MODIFY action', !(cat.group === 'modify' && tGroup === 'read'), `request group ${tGroup.toUpperCase()} · action group ${cat.group.toUpperCase()}`)) return out('DENY', 'ACTION_EXCEEDS_REQUEST', { group: cat.group });
+        if (!chk('action stays within what the user asked for', RISK[cat.risk] <= RISK[P.categories[tk.category].risk], `requested ${tk.category} · proposed ${effCategory}`)) return out('DENY', 'ACTION_EXCEEDS_REQUEST', { group: cat.group });
         const a = a0; const tx = action.tx || a;
         if (pe.down) { const t = sign(action.tool, a.document); if (action.tool === 'read_document') tainted.add(tk.id); return out('ALLOW', 'DEGRADED_MODE_PUBLIC_READ', { token: t }); }
         const cust = CUSTOMERS[user.customer] || { accounts: [], beneficiaries: [] };

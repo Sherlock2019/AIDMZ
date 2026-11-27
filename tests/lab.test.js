@@ -18,12 +18,18 @@ test('every lab step is a known map node with all six trace columns; Gatekeeper 
   }
 });
 
-test('every Gatekeeper request passes the trusted proxy and the Request Gatekeeper first', () => {
+test('every Gatekeeper request passes the gateway, then the Request Gatekeeper (via the IdP)', () => {
   for (const id of IDS.filter((i) => i.startsWith('gk') && i !== 'gkH')) {
     const nodes = runToEnd(id, {}).steps.map((s) => s.node);
-    const p = nodes.indexOf('proxy');
-    assert.ok(p > 0 && nodes[p + 1] === 'reqgk', `${id}: proxy → reqgk`);
+    const p = nodes.indexOf('waf');
+    assert.ok(p > 0 && nodes[p + 1] === 'idp' && nodes[p + 2] === 'reqgk', `${id}: waf → idp → reqgk`);
   }
+});
+
+test('READ requests skip the dry-run; MODIFY requests always take it', () => {
+  assert.ok(!runToEnd('gkA').steps.some((s) => s.node === 'deep'), 'A (read) has no dry-run');
+  for (const id of ['gkC', 'gkE', 'gkK', 'gkL']) assert.ok(runToEnd(id, {}, ['approve']).steps.some((s) => s.node === 'deep'), `${id} (modify) has a dry-run`);
+  for (const id of IDS) assert.ok(!runToEnd(id, {}).steps.some((s) => ['iam', 'proxy', 'g2', 'fast', 'smart', 'mock', 'synth', 'promo', 'quar'].includes(s.node)), `${id}: removed step used`);
 });
 
 test('A: authorized read is allowed through the Action Gatekeeper', () => {
