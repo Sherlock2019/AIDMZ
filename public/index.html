@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261127-drag2">
+<link rel="stylesheet" href="styles.css?v=20261203-about">
 </head>
 <body>
 <header class="top">
@@ -21,6 +21,10 @@
     <span class="h1">Without a DMZ the enemy is already inside the castle.</span>
     <span class="h2">With the AI Bastion every request walks the narrow pass first.</span>
   </div>
+  <nav class="topnav">
+    <a href="about.html" class="navbtn" title="What it is, why, how it works">ⓘ What it is</a>
+    <button id="howBtn" class="navbtn" title="Show / hide the quick guide">❓ How to use</button>
+  </nav>
   <button id="themeBtn" class="theme" title="Switch light / dark theme">☀ Light</button>
   <div class="badge-ill">ILLUSTRATIVE SIMULATION</div>
 </header>
@@ -58,6 +62,17 @@
       <button id="pitchBtn" class="pitch" title="Guided 3-minute demo: detection fails → read-to-transfer denied → legit payment works → no bypass">🎬 3-min pitch</button>
       <button id="stopBtn" class="ghost">■ Stop</button>
       <button id="campaignBtn" class="campaign" title="Plays every request one by one in both worlds">☠ Full campaign</button>
+    </div>
+    <div class="howto" id="howto" hidden>
+      <div class="ht-head"><b>❓ How to use it</b><span>5 steps · <a href="about.html#how-to-use">full guide</a> · <a href="about.html">what it is &amp; how it works</a></span><button id="howClose" title="Hide the guide">✕</button></div>
+      <ol>
+        <li><b>Pick</b> on the left: tick red-team requests (sorted <span class="rwc read">READ</span> / <span class="rwc modify">MODIFY</span>) or a <b>🛂 Gatekeeper lab</b> scenario.</li>
+        <li><b>Choose the world</b>: without AI DMZ (legacy), with AI DMZ, or both.</li>
+        <li><b>Press ⚡ SIMULATE</b> (lab: 🧪 RUN). Slow down with 0.25× / 0.5×.</li>
+        <li><b>Follow it</b>: the packet crosses the map; "What's happening" explains each step; answer approval prompts when asked.</li>
+        <li><b>Read the outcome</b> on the right: what reached production, which control stopped it, SHIELD's proposed rules.</li>
+      </ol>
+      <div class="ht-tips">Shortcuts: <b>🎬 3-min pitch</b> (guided story) · <b>🎭 Mystery</b> (guess the hacker) · <b>☠ Full campaign</b> · drag boxes on the map · ☀/☾ theme</div>
     </div>
     <div class="stages" id="stages">
       <span data-st="1">1 · Choose</span><i>→</i>
@@ -142,9 +157,9 @@
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="engine.js?v=20261127-drag2"></script>
-<script src="lab.js?v=20261127-drag2"></script>
-<script src="scenarios.js?v=20261127-drag2"></script>
-<script src="app.js?v=20261127-drag2"></script>
+<script src="engine.js?v=20261203-about"></script>
+<script src="lab.js?v=20261203-about"></script>
+<script src="scenarios.js?v=20261203-about"></script>
+<script src="app.js?v=20261203-about"></script>
 </body>
 </html>

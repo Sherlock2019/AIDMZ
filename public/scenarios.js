@@ -44,7 +44,7 @@
 
   const EDGES = [
     ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'],
-    ['waf', 'reqgk'], ['reqgk', 'idp'], ['reqgk', 'g1'], ['reqgk', 'policy'], ['policy', 'tools'],
+    ['waf', 'reqgk'], ['reqgk', 'idp'], ['reqgk', 'g1'], ['reqgk', 'policy', 'quiet'], ['policy', 'tools', 'quiet'],
     ['g1', 'eval'], ['g1', 'deep'], ['deep', 'eval'], ['eval', 'agent'],
     // everything that leaves the edge / DMZ for the SIEM crosses the one-way SIEM firewall
     ['waf', 'siemfw'], ['reqgk', 'siemfw'], ['g1', 'siemfw'], ['eval', 'siemfw'],

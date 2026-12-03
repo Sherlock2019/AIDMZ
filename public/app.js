@@ -93,16 +93,10 @@
   }
   zone('net', 10, 148, 140, 515, 'INTERNET', 'user', '', 1);
   zone('edge', 160, 160, 170, 300, 'EDGE', 'firewall', '', 2);
-  zone('sec', 400, -150, 480, 182, 'SECURITY OPS · SIEM · isolated from the DMZ', 'alert', '', 4);
-  zone('dmz', 350, 118, 530, 545, 'AI BASTION DMZ · security account', 'lock', 'READ: inspect → decide · MODIFY: inspect → dry-run → decide', 3);
-  const prodZone = zone('prod', 895, 118, 250, 545, 'PRODUCTION AI', 'robot', 'VPC-PROD 10.30.0.0/16', 5);
-  zone('temenos', 1160, 118, 170, 545, 'TEMENOS CORE', 'bank', 'backend · core banking', 6);
-  const foot = el('g', { class: 'footband' });
-  el('rect', { x: 10, y: 680, width: 1320, height: 38, rx: 19 }, foot);
-  txt(foot, 670, 705, '', '🔒  Inspect everything   •   Simulate selectively   •   Authorize every sensitive action   •   Trust nothing implicitly');
-  const band = el('g', { class: 'toolband' });
-  el('rect', { x: 1030, y: 170, width: 100, height: 470, rx: 6 }, band);
-  const bt = txt(band, 1122, 405, 'bandtxt', 'ACTION AUTHORIZATION LAYER'); bt.setAttribute('transform', 'rotate(-90 1122 405)');
+  zone('sec', 400, -150, 480, 182, 'SECURITY OPS (SIEM)', 'alert', '', 4);
+  zone('dmz', 350, 118, 530, 545, 'AI BASTION DMZ', 'lock', '', 3);
+  const prodZone = zone('prod', 895, 118, 250, 545, 'PRODUCTION AI', 'robot', '', 5);
+  zone('temenos', 1160, 118, 170, 545, 'TEMENOS CORE', 'bank', '', 6);
   const ghost = el('g');
   txt(ghost, 615, 300, 'ghost-text', 'NO AI DMZ');
   const g2t = txt(ghost, 615, 328, 'ghost-text', 'every request goes straight to production');
@@ -117,13 +111,12 @@
     const sec = A.zone === 'sec' || B.zone === 'sec';
     // flow types: request (solid), data (long dash), security telemetry / evidence (dotted), blocked path (red ✕)
     const DATA = new Set(['rag', 'db', 'synth']);
-    const flow = (kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '') + (kind === 'legacy' ? ' legacy' : '');
+    const flow = (kind === 'nodirect' ? ' nodirect' : sec ? ' tele' : (DATA.has(a) || DATA.has(b)) ? ' data' : '') + (kind === 'legacy' ? ' legacy' : '') + (kind === 'quiet' ? ' quiet' : '');
     const g = el('g', { class: 'edge' + (kind === 'bypass' ? ' bypass' : dm ? ' dmzish' : '') + (sec ? ' secedge' : '') + (kind === 'shield' ? ' shieldedge' : '') + flow }, edgeLayer);
     const rec = { a, b, line: el('line', {}, g) };
     if (kind === 'nodirect') rec.nd = txt(g, 0, 0, 'nodirect-t', '✕ no direct path');
     // arrow labels: REQUEST · AUTHENTICATE · CLASSIFY · ALLOW / DENY · REVIEW / APPROVE · EXECUTE · AUDIT
-    const EL = { 'reqgk~waf': 'REQUEST', 'idp~reqgk': 'AUTHENTICATE', 'g1~reqgk': 'CLASSIFIED · ROUTED', 'eval~g1': 'READ', 'deep~g1': 'MODIFY', 'agent~eval': 'PROMOTE', 'policy~reqgk': 'POLICY', 'policy~tools': 'POLICY',
-      'agent~tools': 'PROPOSE', 'rag~tools': 'ALLOW / DENY', 'approval~tools': 'REVIEW · APPROVE', 'core~tools': 'EXECUTE', 'siemfw~trace': 'AUDIT', 'reqgk~siemfw': 'DENY · AUDIT' };
+    const EL = { 'eval~g1': 'READ', 'deep~g1': 'MODIFY', 'agent~tools': 'PROPOSE', 'approval~tools': 'APPROVE', 'core~tools': 'EXECUTE' };
     const lb = EL[ekey(a, b)];
     if (lb) rec.lab = txt(g, 0, 0, 'elabel', lb);
     edgeRecs.push(rec); placeEdge(rec);
@@ -145,8 +138,7 @@
     if (rec.lab) { const vert = Math.abs(B.y - A.y) > Math.abs(B.x - A.x); rec.lab.setAttribute('x', vert ? mx + 8 : mx); rec.lab.setAttribute('y', my - 5); rec.lab.setAttribute('text-anchor', vert ? 'start' : 'middle'); }
   }
   const lanes = el('g');
-  txt(lanes, 697, 372, 'lane fast', 'READ');
-  txt(lanes, 598, 478, 'lane deep', 'MODIFY');
+
 
   const ambientLayer = el('g', { class: 'ambient-layer' });
   const nodeEls = {};
@@ -916,9 +908,9 @@
       if (s.ask) { const ans = await askLab(s.ask, tok); if (ans == null) return; log('review', `👤 <b>${esc(s.ask.who)}</b> chose: ${esc(ans)}`); r = gen.next(ans); continue; }
       if (cur === null) { cur = s.node; pk.set(PT[cur].x, PT[cur].y); nodeEls[cur].g.classList.add('src'); }
       else if (s.node !== cur) {
-        const e = edgeEls[ekey(cur, s.node)]; if (e && !e.classList.contains('nodirect')) e.classList.add('on', 'c-' + s.v);
+        const e = edgeEls[ekey(cur, s.node)]; if (e) e.classList.add('on', 'c-' + s.v);
         if (!(await movePacket(pk, cur, s.node, tok))) return;
-        if (e) { e.classList.remove('on'); if (!e.classList.contains('nodirect')) e.classList.add('trail'); }
+        if (e) { e.classList.remove('on'); e.classList.add('trail'); }
         cur = s.node;
       }
       n++; t += s.ms;
@@ -1022,6 +1014,11 @@
     });
   });
 
+  // ❓ How to use: open on the first visit, then remembered
+  const showHow = (on) => { $('#howto').hidden = !on; try { localStorage.setItem('sparta.howto', on ? '1' : '0'); } catch (e) {} };
+  try { $('#howto').hidden = localStorage.getItem('sparta.howto') === '0'; } catch (e) { $('#howto').hidden = false; }
+  $('#howBtn').onclick = () => showHow($('#howto').hidden);
+  $('#howClose').onclick = () => showHow(false);
   $('#resetLayout').onclick = () => { if (state.running) return; try { localStorage.removeItem('sparta.layout'); } catch (e) {} location.reload(); };
 
   // light / dark theme (remembered in this browser)
