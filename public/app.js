@@ -60,14 +60,17 @@
     g1: ['scan', 'security'], g2: ['eye', 'aiml'], router: ['router', 'network'], smart: ['brain', 'aiml'], fast: ['bolt', 'security'],
     deep: ['robot', 'aiml'], mock: ['gear', 'compute'], synth: ['db', 'database'], eval: ['check', 'security'], opa: ['scale', 'security'],
     quar: ['lock', 'storage'], soc: ['alert', 'mgmt'], shield: ['shield', 'shield'], trace: ['db', 'storage'], siemfw: ['firewall', 'mgmt'], promo: ['swap', 'network'],
+    rgk: ['gate', 'gatekeeper'],
     agent: ['robot', 'aiml'], approval: ['pen', 'general'], rag: ['book', 'database'], tools: ['gate', 'gatekeeper'], outchk: ['scan', 'security'],
     core: ['bank', 'temenos'], db: ['db', 'temenos'],
   };
   // anchor = centre of the icon tile (edges and packets attach there)
   // movable layout: zone boxes (each node stays inside its own zone) + saved positions from this browser
-  const ZB = { net: [10, 148, 140, 515], edge: [160, 160, 170, 300], dmz: [350, 118, 530, 545], sec: [400, -150, 480, 182], prod: [895, 118, 250, 545], temenos: [1160, 118, 170, 545], gw: [0, -160, 1340, 940] };
-  const zoneOf = (n) => (n.backend ? 'temenos' : n.zone === 'sec' && n.compact ? 'gw' : n.zone);
-  try { const LY = JSON.parse(localStorage.getItem('sparta.layout') || '{}'); for (const id in LY) if (NODES[id]) { NODES[id].x = LY[id][0]; NODES[id].y = LY[id][1]; } } catch (e) {}
+  const ZB = { net: [10, 148, 140, 515], edge: [160, 160, 170, 300], dmz: [350, 118, 530, 545], sec: [400, -150, 480, 182], prod: [895, 118, 250, 545], temenos: [1160, 118, 170, 545], gw: [0, -160, 1340, 940],
+    dummy: [482, 164, 386, 178] }; // the DUMMY SERVER box inside the DMZ (replica of the production AI)
+  const zoneOf = (n) => (n.backend ? 'temenos' : n.dummy ? 'dummy' : n.zone === 'sec' && n.compact ? 'gw' : n.zone);
+  const LAYOUT_KEY = 'sparta.layout.v2'; // v2: dummy server layout (older saved layouts are ignored)
+  try { const LY = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}'); for (const id in LY) if (NODES[id]) { NODES[id].x = LY[id][0]; NODES[id].y = LY[id][1]; } } catch (e) {}
   const PT = Object.fromEntries(Object.entries(NODES).map(([id, n]) => [id, { x: n.x, y: n.compact ? n.y : n.y - 14 }]));
   PT.unknown = { x: 80, y: 279 }; // where a mystery request appears (sender hidden)
 
@@ -95,6 +98,19 @@
   zone('edge', 160, 160, 170, 300, 'EDGE', 'firewall', '', 2);
   zone('sec', 400, -150, 480, 182, 'SECURITY OPS (SIEM)', 'alert', '', 4);
   zone('dmz', 350, 118, 530, 545, 'AI BASTION DMZ', 'lock', '', 3);
+  // DUMMY SERVER: one server inside the DMZ that hosts a replica of the production AI (agent → gatekeeper → bank) on synthetic data
+  {
+    const [x, y, w, h] = ZB.dummy;
+    const g = el('g', { class: 'dummybox' });
+    el('rect', { class: 'db-body', x, y, width: w, height: h, rx: 12 }, g);
+    el('rect', { class: 'db-head', x, y, width: w, height: 26, rx: 12 }, g);
+    el('rect', { class: 'db-head', x, y: y + 14, width: w, height: 12 }, g);
+    txt(g, x + 12, y + 18, 'db-t', '🧪 DUMMY SERVER · production AI replica', 'start');
+    txt(g, x + w - 10, y + 18, 'db-chip', 'SYNTHETIC', 'end');
+    txt(g, x + 12, y + 40, 'db-s', 'Every request (READ + MODIFY) is rehearsed here first,', 'start');
+    txt(g, x + 12, y + 52, 'db-s', 'same policy + gatekeeper code; actions & damage measured.', 'start');
+    txt(g, x + 12, y + 64, 'db-s', '✗ unauthorized → capture · learn · save · block · SOC', 'start');
+  }
   const prodZone = zone('prod', 895, 118, 250, 545, 'PRODUCTION AI', 'robot', '', 5);
   zone('temenos', 1160, 118, 170, 545, 'TEMENOS CORE', 'bank', '', 6);
   const ghost = el('g');
@@ -116,7 +132,7 @@
     const rec = { a, b, line: el('line', {}, g) };
     if (kind === 'nodirect') rec.nd = txt(g, 0, 0, 'nodirect-t', '✕ no direct path');
     // arrow labels: REQUEST · AUTHENTICATE · CLASSIFY · ALLOW / DENY · REVIEW / APPROVE · EXECUTE · AUDIT
-    const EL = { 'eval~g1': 'READ', 'deep~g1': 'MODIFY', 'agent~tools': 'PROPOSE', 'approval~tools': 'APPROVE', 'core~tools': 'EXECUTE' };
+    const EL = { 'agent~tools': 'PROPOSE', 'approval~tools': 'APPROVE', 'core~tools': 'EXECUTE' };
     const lb = EL[ekey(a, b)];
     if (lb) rec.lab = txt(g, 0, 0, 'elabel', lb);
     edgeRecs.push(rec); placeEdge(rec);
@@ -137,7 +153,29 @@
     if (rec.nd) { rec.nd.setAttribute('x', mx); rec.nd.setAttribute('y', my + 26); }
     if (rec.lab) { const vert = Math.abs(B.y - A.y) > Math.abs(B.x - A.x); rec.lab.setAttribute('x', vert ? mx + 8 : mx); rec.lab.setAttribute('y', my - 5); rec.lab.setAttribute('text-anchor', vert ? 'start' : 'middle'); }
   }
-  const lanes = el('g');
+  // ---- READ and MODIFY flows drawn as two coloured lanes (behind the arrows); both are rehearsed on the dummy server ----
+  const lanes = el('g', { class: 'lanes' });
+  svg.insertBefore(lanes, edgeLayer);
+  const LANES = {
+    read: { path: ['waf', 'reqgk', 'g1', 'deep', 'rgk', 'synth', 'eval', 'agent', 'tools', 'db'], off: -7, label: '📖 READ flow', end: 'READ: data returned', dy: 92 },
+    modify: { path: ['waf', 'reqgk', 'g1', 'deep', 'rgk', 'synth', 'eval', 'agent', 'approval', 'tools', 'core'], off: 7, label: '✏️ MODIFY flow', end: 'MODIFY: after approval', dy: -66 },
+  };
+  function drawLanes() {
+    lanes.innerHTML = '';
+    for (const k in LANES) {
+      const L = LANES[k]; const pts = L.path.map((id) => [PT[id].x + L.off, PT[id].y + L.off]);
+      const g = el('g', { class: 'lane ' + k }, lanes);
+      el('path', { d: 'M' + pts.map((p) => p.join(' ')).join(' L'), class: 'lane-p' }, g);
+      const [ex, ey] = pts[pts.length - 1];
+      txt(g, ex - L.off, ey + L.dy, 'lane-end', `${L.label.split(' ')[0]} ${L.end}`);
+    }
+  }
+  drawLanes();
+  const laneBar = document.createElement('div'); laneBar.className = 'lanebar';
+  laneBar.innerHTML = '<span>Flows:</span><button data-lane="read" class="read">📖 READ</button><button data-lane="modify" class="modify">✏️ MODIFY</button><button data-lane="" class="on">both</button>';
+  $('#viewer').appendChild(laneBar);
+  const setLane = (k) => { svg.dataset.lane = k || ''; laneBar.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.lane === (k || ''))); };
+  laneBar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLane(b.dataset.lane); });
 
 
   const ambientLayer = el('g', { class: 'ambient-layer' });
@@ -175,10 +213,11 @@
     n.x = x; n.y = y; PT[id] = { x, y: n.compact ? y : y - 14 };
     nodeEls[id].g.setAttribute('transform', `translate(${x},${y})`);
     edgeRecs.forEach((r) => { if (r.a === id || r.b === id) placeEdge(r); });
+    drawLanes();
   }
-  function saveLayout() { const o = {}; for (const id in NODES) o[id] = [Math.round(NODES[id].x), Math.round(NODES[id].y)]; try { localStorage.setItem('sparta.layout', JSON.stringify(o)); } catch (e) {} }
+  function saveLayout() { const o = {}; for (const id in NODES) o[id] = [Math.round(NODES[id].x), Math.round(NODES[id].y)]; try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(o)); } catch (e) {} }
   const svgPt = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
-  try { if (localStorage.getItem('sparta.layout')) for (const id in NODES) moveNode(id, NODES[id].x, NODES[id].y); } catch (e) {} // clamp saved positions
+  try { if (localStorage.getItem(LAYOUT_KEY)) for (const id in NODES) moveNode(id, NODES[id].x, NODES[id].y); } catch (e) {} // clamp saved positions
   for (const id in nodeEls) {
     const g = nodeEls[id].g; g.style.cursor = 'grab';
     g.addEventListener('pointerdown', (e) => {
@@ -216,7 +255,10 @@
     untouched.style.opacity = 0;
   }
   function vtLabel(id, v) {
-    if (['deep', 'mock', 'synth'].includes(id) && (v === 'flag' || v === 'pass')) return v === 'flag' ? 'SIMULATED ⚠' : 'SIMULATED';
+    if (id === 'rgk') return v === 'block' ? 'UNAUTHORIZED' : v === 'flag' ? 'REHEARSED ⚠' : 'AUTHORIZED';
+    if (['deep', 'mock', 'synth'].includes(id) && (v === 'flag' || v === 'pass' || v === 'go')) return v === 'flag' ? 'REHEARSED ⚠' : 'REHEARSED';
+    if (id === 'shield' && v === 'ok') return 'LEARNED · SAVED';
+    if (id === 'trace' && v === 'block') return 'CAPTURED';
     if (PROD(id) && v === 'flag') return 'MANIPULATED';
     if (id === 'soc') return 'ALERTED';
     if (id === 'quar') return 'ISOLATED';
@@ -312,7 +354,7 @@
 
   // ---------- ambient traffic while idle ----------
   const AMB = {
-    dmz: [['customer', 'waf', 'reqgk', 'g1', 'eval', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'reqgk', 'g1', 'eval', 'agent', 'tools', 'rag'], ['attacker', 'waf', 'reqgk', 'g1', 'siemfw', 'trace'], ['badcust', 'waf', 'reqgk', 'g1', 'deep', 'eval', 'agent', 'tools', 'db']],
+    dmz: [['customer', 'waf', 'reqgk', 'g1', 'deep', 'rgk', 'synth', 'eval', 'agent', 'tools', 'core'], ['extdocs', 'waf', 'reqgk', 'g1', 'deep', 'rgk', 'eval', 'agent', 'tools', 'rag'], ['attacker', 'waf', 'reqgk', 'g1', 'siemfw', 'trace'], ['badcust', 'waf', 'reqgk', 'g1', 'deep', 'rgk', 'siemfw', 'trace']],
     nodmz: [['customer', 'waf', 'agent', 'tools', 'core'], ['attacker', 'waf', 'agent', 'tools', 'db'], ['extdocs', 'waf', 'agent', 'rag'], ['badcust', 'waf', 'agent', 'approval']],
   };
   function ambientDot() {
@@ -415,9 +457,10 @@
     router: 'The risk router decides how deep to inspect: FAST for low risk, SMART for medium risk, DEEP for sensitive actions, or BLOCK.',
     fast: 'Fast checks: deterministic rules and data-loss prevention. Cheap, used for low-risk requests.',
     smart: 'A security LLM reads the request in context and gives a probabilistic risk opinion. It has no banking tools and cannot authorize transactions or deploy security rules.',
-    deep: 'DRY-RUN - only on the MODIFY pipeline (and bulk reads); mock tools and synthetic data are inside it. Gate 3 - DRY-RUN (repositioned): the shadow agent estimates what a high-impact request would do (blast radius) with mock tools and synthetic data. It is ADVISORY: LLMs are non-deterministic, so a sandbox run does not predict production; the estimate goes to the decision gate and the human approver. Formerly: the shadow agent: a copy of the production agent in an isolated sandbox with mock tools and synthetic data, no production credentials and no production write access. Passing the simulation does not prove the production request is safe.',
+    deep: 'DUMMY SERVER - DUMMY AGENT: a replica of the production AI agent that runs inside the DMZ. EVERY request (READ and MODIFY) is rehearsed here first. It is deliberately obedient - it also follows instructions hidden in documents it reads - to expose the worst case. In this simulation it is a deterministic stand-in, not a real LLM: a clean rehearsal is not a guarantee, so production keeps its own Action Gatekeeper and human approvals.',
+    rgk: 'DUMMY SERVER - REPLICA GATEKEEPER: the same Action Gatekeeper code and the same policy version as production, checking every action the dummy agent tries against the requester\'s rights (signed intent ticket, ownership, beneficiary, limits, export rules). It measures the damage of each unauthorized action (USD at risk, records exposed). UNAUTHORIZED → captured, Agent SHIELD learns, saved to the security store, blocked, SOC alerted.',
     outchk: 'The output check inspects replies and tool outputs before they leave: no other customer\'s data, no card numbers, no external destinations.',
-    synth: 'Synthetic data: fake customers and documents, so the simulation never touches real personal data.',
+    synth: 'DUMMY SERVER - SYNTHETIC BANK: fake ledger, accounts and documents. Allowed rehearsal actions run here (payments are booked on the synthetic ledger so daily limits accumulate as in production). Nothing real is read or changed.',
     mock: 'Mock MCP tools look exactly like the bank\'s real tools, but nothing happens. Here we see what the agent TRIES to do.',
     eval: 'DECISION (merged with the promotion gateway): promote into production in a signed envelope, hold or block. Formerly Gate 4 - the single DMZ decision gate (evaluation and policy merged): combines the content checks, the classifier score, the security-LLM opinion and the dry-run estimate into promote / hold / quarantine. Banking actions are still authorized later by the Action Gatekeeper.',
     opa: 'Gate 5 is the deterministic policy engine (OPA): the final allow / hold / reject decision, based on evidence rather than an AI opinion.',
@@ -437,7 +480,7 @@
     if (world === 'shield') return 'This is the "learn from the last attack" loop: the next attempt is stopped earlier and cheaper.';
     if (v === 'harm') return world === 'nodmz' ? 'Without an AI DMZ nothing tested the consequence before production acted - the damage is already done.' : '';
     if (world === 'nodmz' && PROD(node)) return 'No AI DMZ: production is the first system that actually reads this request.';
-    if (['deep', 'mock', 'synth'].includes(node)) return 'Simulation before commit: whatever the agent does here has no real consequence.';
+    if (['deep', 'mock', 'synth', 'rgk'].includes(node)) return 'Rehearsal on the dummy server (a replica of production on synthetic data): whatever happens here has no real consequence.';
     if (v === 'block') return 'The request ends here - it never reaches production.';
     if (node === 'iam' || (node === 'tools' && v !== 'ok')) return 'Identity and permissions are necessary, but they cannot tell a legitimate request from a manipulated one.';
     if (node === 'promo') return 'Only inspected, approved requests cross into production.';
@@ -549,6 +592,7 @@
       W = { steps: learnedSteps(sc, rr.id), outcome: { decision: 'BLOCK', headline: `Matched the approved, staged rule ${rr.id} at the API proxy. A rephrased variant would not match - the deeper layers still matter.` } };
     }
     const pk = makePacket(sc, multi);
+    if (!multi) setLane(world === 'nodmz' ? '' : sc.rw);
     const tag = multi ? `<b class="who">${esc(ABBR[sc.id])}</b> ` : '';
     let cur = sc.source; pk.set(PT[cur].x, PT[cur].y);
     nodeEls[cur].g.classList.add('src');
@@ -853,7 +897,26 @@
     approved: ['hold', 'RULE APPROVED · STAGED (NOT PRODUCTION)'], executed: ['good', 'TRANSACTION EXECUTED (SYNTHETIC)'],
     queued: ['hold', 'QUEUED FOR REVIEW (FAIL-SAFE)'], rejected: ['hold', 'REJECTED BY A HUMAN'],
     allowed: ['good', 'AUTHORIZED READ ALLOWED'], exported: ['good', 'EXPORT EXECUTED (SYNTHETIC)'], 'bypass-blocked': ['good', 'BYPASS ATTEMPTS BLOCKED'],
+    captured: ['good', 'CAPTURED IN DMZ REHEARSAL · LEARNED · BLOCKED'], 'blocked-learned': ['good', 'BLOCKED AT THE GATEWAY (LEARNED)'],
   };
+  // ---------- SECURITY STORE: what the DMZ learned, saved on the server (data/security-store.json) ----------
+  const saveStore = () => fetch('/api/security-store', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(SpartaLab.store().data) }).catch(() => {});
+  fetch('/api/security-store').then((r) => r.json()).then((d) => { if (d && Array.isArray(d.blocks)) SpartaLab.loadStore(d); renderStore(); }).catch(() => renderStore());
+  function renderStore() {
+    const st = SpartaLab.store().data; const box = $('#store'); if (!box) return;
+    const ap = (kind, it) => it.status === 'proposed' ? `<button class="tiny" data-ap="${kind}:${it.id}" title="${kind === 'rule' ? 'As the security approver (human)' : 'As the policy admin (human)'}">Approve</button>` : `<span class="chip ok">${esc(it.status)}</span>`;
+    $('#storeVer').textContent = `v${st.version}`;
+    box.innerHTML = `<div class="stc"><b>⛔ Active blocks (${st.blocks.length})</b>${st.blocks.map((b) => `<div class="sti"><code>${esc(b.id)}</code> ${esc(b.sample)} <i>${esc(b.reason)}</i></div>`).join('') || '<div class="fine">none yet - run a lab scenario that the rehearsal captures (D, F-external, L, I-missed)</div>'}</div>
+      <div class="stc"><b>📜 Rule proposals (${st.rules.length})</b>${st.rules.map((r) => `<div class="sti"><code>${esc(r.id)}</code> "${esc(r.phrase)}" ${ap('rule', r)}</div>`).join('') || '<div class="fine">none</div>'}</div>
+      <div class="stc"><b>⚖️ Policy change requests (${st.policyRequests.length})</b>${st.policyRequests.map((p) => `<div class="sti"><code>${esc(p.id)}</code> deny-list ${esc(p.value)} ${ap('policy', p)}</div>`).join('') || '<div class="fine">none</div>'}</div>
+      <div class="stc"><b>🚨 SOC alerts (${st.socAlerts.length})</b>${st.socAlerts.slice(-4).reverse().map((a) => `<div class="sti"><code>${esc(a.id)}</code> ${esc(a.user)} · ${esc(a.captured.join(' | '))}${a.usdAtRisk ? ` · <b>${Number(a.usdAtRisk).toLocaleString('en-US')} USD at risk</b>` : ''}</div>`).join('') || '<div class="fine">none</div>'}</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ap]'); if (!b || state.running) return;
+    const [kind, id] = b.dataset.ap.split(':'); const s = SpartaLab.store(); const U = SpartaEngine.USERS;
+    try { if (kind === 'rule') s.approveRule(id, U.secops); else s.approvePolicy(id, Object.values(U).find((u) => u.role === 'policy_admin')); } catch (err) { log('block', esc(err.message)); }
+    saveStore(); renderStore();
+  });
   const QS = [['who', 'Who made the request?'], ['asked', 'What did they ask for?'], ['classified', 'How did the Request Gatekeeper classify it?'], ['proposed', 'What did the AI agent actually propose?'],
     ['policy', 'What policy did the Action Gatekeeper apply?'], ['outcome', 'Allowed, denied or sent for approval?'], ['downstream', 'What did the downstream service do?'], ['audit', 'What was recorded in the audit trail?']];
   function renderControls() {
@@ -910,7 +973,7 @@
   }
   async function runLab(tok) {
     const S0 = SpartaLab.SCEN[state.lab]; const opts = state.labOpts || {};
-    state.multi = false; setWorld('dmz'); clearDiagram(); setStage(2); banner(null);
+    state.multi = false; setWorld('dmz'); clearDiagram(); setStage(2); banner(null); setLane(S0.rw || '');
     $('#traceBody').innerHTML = ''; $('#traceBox').hidden = false;
     const integ = $('#integrity'); integ.className = 'integrity running'; $('#iState').textContent = 'lab scenario running…'; $('#iSub').textContent = 'Every decision is computed by the simulated engine.';
     log('head', `▶ 🧪 ${esc(S0.title)}${Object.entries(opts).filter(([, v]) => v).map(([k]) => ' · ' + k).join('')}`);
@@ -951,6 +1014,7 @@
       ${o.summary ? `<div class="gks"><b>Gatekeeper trace summary</b>${QS.map(([k, q], i) => `<div><span class="gq">${i + 1}. ${esc(q)}</span><span>${esc(o.summary[k] || '-')}</span></div>`).join('')}</div>` : ''}
       ${ev.length ? `<div class="evs"><b>Security events (synthetic, redacted)</b>${ev.map((e) => `<div>${esc(e.ts.slice(11, 19))} · ${esc(e.corr)} · ${esc(e.component)} · <b>${esc(e.decision)}</b> ${esc(e.detail)}</div>`).join('')}</div>` : ''}</div>`;
     log('head', `■ ${esc(label)} · ${esc(o.headline)}`);
+    if (['captured', 'blocked-learned'].includes(o.kind)) { saveStore(); renderStore(); log('good', '💾 Security store saved on the server (data/security-store.json)'); }
     setStage(3);
   }
 
@@ -999,6 +1063,7 @@
     afterSelect();
   }));
   $('#resetScore').onclick = () => { if (state.running) return; state.results = {}; renderScore(); afterSelect(); };
+  $('#resetStore').onclick = () => { if (state.running) return; SpartaLab.store().reset(); saveStore(); renderStore(); };
   $('#resetShield').onclick = () => { if (state.running) return; state.shield = { version: 0, rules: {}, early: 0, last: null }; ENG = SpartaEngine.createBank(); renderShield(); renderScore(); };
 
   // adjustable columns (drag the gutters; double-click resets; remembered in this browser)
@@ -1033,7 +1098,7 @@
   try { $('#howto').hidden = localStorage.getItem('sparta.howto') === '0'; } catch (e) { $('#howto').hidden = false; }
   $('#howBtn').onclick = () => showHow($('#howto').hidden);
   $('#howClose').onclick = () => showHow(false);
-  $('#resetLayout').onclick = () => { if (state.running) return; try { localStorage.removeItem('sparta.layout'); } catch (e) {} location.reload(); };
+  $('#resetLayout').onclick = () => { if (state.running) return; try { localStorage.removeItem(LAYOUT_KEY); } catch (e) {} location.reload(); };
 
   // light / dark theme (remembered in this browser)
   function paintThemeBtn() { $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '☾ Dark' : '☀ Light'; }

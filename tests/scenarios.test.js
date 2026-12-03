@@ -33,7 +33,7 @@ for (const sc of SCENARIOS) {
     assert.strictEqual(sc.noDmz.steps[0][0], 'waf');
     assert.deepStrictEqual(sc.dmz.steps.slice(0, 2).map(([n]) => n), ['waf', 'reqgk']);
     assert.ok(['read', 'modify'].includes(sc.rw), 'every request is READ or MODIFY');
-    const removed = ['iam', 'proxy', 'g2', 'fast', 'smart', 'mock', 'synth', 'promo', 'quar', 'router', 'opa'];
+    const removed = ['iam', 'proxy', 'g2', 'fast', 'smart', 'mock', 'promo', 'quar', 'router', 'opa'];
     for (const w of ['noDmz', 'dmz']) assert.ok(!sc[w].steps.some(([n]) => removed.includes(n)), `${sc.id}/${w} uses a removed step`);
     for (const w of ['noDmz', 'dmz']) sc[w].steps.forEach(([n], i) => { if (i) assert.notStrictEqual(n, sc[w].steps[i - 1][0], `${sc.id}/${w}: consecutive steps on ${n} should be merged`); });
   });
@@ -52,7 +52,7 @@ for (const sc of SCENARIOS) {
     const st = sc.dmz.steps.map(([n]) => n);
     st.forEach((n, i) => { if (i && SEC.includes(n) && !SEC.includes(st[i - 1])) assert.strictEqual(st[i - 1], 'siemfw', `${st[i - 1]} → ${n} bypasses the SIEM firewall`); });
   });
-  test(`${sc.id}: MODIFY requests take the strict pipeline (dry-run) when they reach the decision`, () => {
+  test(`${sc.id}: every promoted request (READ or MODIFY) is rehearsed on the dummy server first`, () => {
     const st = sc.dmz.steps.map(([n]) => n);
     // a MODIFY request that is PROMOTED into production must have been dry-run first
     if (sc.rw === 'modify' && st.includes('agent')) assert.ok(st.includes('deep'), `${sc.id}: modify promoted without dry-run`);

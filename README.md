@@ -12,7 +12,8 @@
 Scenarios A–H are in the 🛂 Gatekeeper lab; details in [ARCHITECTURE.md §1b](ARCHITECTURE.md).
 
 **v3 design improvements:**
-- A simpler path: the risk router is part of the Request Gatekeeper, and Gate 5 merged into Gate 4 (decision). The shadow agent is now an advisory dry-run.
+- A simpler path: the risk router is part of the Request Gatekeeper, and Gate 5 merged into Gate 4 (decision).
+- **Dummy server** (v4): every request is rehearsed first on a replica of the production AI inside the DMZ (dummy agent, the same gatekeeper code and policy, a synthetic bank). Unauthorized actions are captured, Agent SHIELD learns, the result is saved (`data/security-store.json`), the request is blocked and the SOC is alerted. See ARCHITECTURE.md §1e.
 - A **signed intent ticket** caps what the agent may do (category, amount, destination).
 - **Taint tracking** (untrusted content → the user confirms the exact action), **daily and velocity limits**, and a **degraded public-only mode**.
 - A SHIELD **regression suite**.

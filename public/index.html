@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261203-auth">
+<link rel="stylesheet" href="styles.css?v=20261203-dummy">
 </head>
 <body>
 <header class="top">
@@ -108,14 +108,14 @@
       <div class="layoutbar"><span>✥ drag the boxes to rearrange them (each stays in its zone)</span><button id="resetLayout" title="Restore the default layout">↺ Reset layout</button></div>
     </div>
     <div class="legend">
-      <span class="lg fast">READ · inspect → decide</span>
-      <span class="lg deep">MODIFY · inspect → dry-run → decide</span>
-      <span class="lg block">BLOCK · as early as possible</span>
+      <span class="lg fast">READ · inspect → rehearse on the dummy server → decide</span>
+      <span class="lg deep">MODIFY · inspect → rehearse on the dummy server → decide → approve</span>
+      <span class="lg block">UNAUTHORIZED in rehearsal · capture → learn → save → block → SOC</span>
       <span class="lg note">All timings shown are illustrative estimates, not measurements.</span>
     </div>
     <div class="pipes">
-      <div class="pipe read"><b>📖 READ pipeline · 4 steps</b> Gateway → <b>Request Gatekeeper</b> (routes) → Inspection → Decision → agent → Action Gatekeeper <i>read</i> checks (scope, ownership, volume) → RAG / core → Output check. Worst case: disclosure. Bulk reads take the MODIFY pipeline.</div>
-      <div class="pipe modify"><b>✏️ MODIFY pipeline · 5 steps</b> Gateway → <b>Request Gatekeeper</b> (routes, signs the intent ticket) → Inspection → <b>Dry-run</b> → Decision → agent → Action Gatekeeper <i>modify</i> checks (ticket, ownership, beneficiary, limits, confirmation) → <b>human approval</b> → core re-check. Worst case: money, records or permissions changed.</div>
+      <div class="pipe read"><b>📖 READ flow</b> Gateway → <b>Request Gatekeeper</b> (identity, READ ticket) → Inspection → <b>🧪 Dummy server</b> (dummy agent → replica gatekeeper → synthetic bank: scope, ownership, volume) → Decision → agent → Action Gatekeeper → customer data / RAG → Output check. Worst case: disclosure.</div>
+      <div class="pipe modify"><b>✏️ MODIFY flow</b> Gateway → <b>Request Gatekeeper</b> (identity, MODIFY ticket) → Inspection → <b>🧪 Dummy server</b> (rehearsed on the synthetic ledger: ticket, ownership, beneficiary, limits) → Decision → agent → <b>human approval</b> → Action Gatekeeper → core re-check. Worst case: money, records or permissions changed.</div>
     </div>
     <div class="legend flows">
       <span class="fl req">── request flow</span>
@@ -142,6 +142,11 @@
       <div id="shieldRules"></div>
       <button id="resetShield" class="ghost tiny">Reset SHIELD memory</button>
     </div>
+    <div class="storebox">
+      <div class="sh-head"><span class="sh-ic">💾</span><div><b>SECURITY STORE</b> <span id="storeVer" class="sh-ver">v1</span><div class="sh-sub">What the DMZ rehearsal learned, saved on the server (data/security-store.json). Exact blocks are active at once; broader rules and policy changes need a human approver.</div></div></div>
+      <div id="store"></div>
+      <button id="resetStore" class="ghost tiny">Reset security store</button>
+    </div>
     <details class="ctlbox" open>
       <summary>Controls: enforced in simulation code vs modelled only</summary>
       <div id="controls"></div>
@@ -158,9 +163,9 @@
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="engine.js?v=20261203-auth"></script>
-<script src="lab.js?v=20261203-auth"></script>
-<script src="scenarios.js?v=20261203-auth"></script>
-<script src="app.js?v=20261203-auth"></script>
+<script src="engine.js?v=20261203-dummy"></script>
+<script src="lab.js?v=20261203-dummy"></script>
+<script src="scenarios.js?v=20261203-dummy"></script>
+<script src="app.js?v=20261203-dummy"></script>
 </body>
 </html>

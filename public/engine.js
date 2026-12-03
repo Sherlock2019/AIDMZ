@@ -545,6 +545,99 @@
     return sh;
   }
 
+  // ---------------------------------------------------------------- SECURITY STORE (what the DMZ learned - saved by the server)
+  // blocks: exact captured requests (fingerprint) - ACTIVE immediately (narrow, evidence-based)
+  // rules: broader phrase rules proposed by Agent SHIELD - need a human security approver before they are enforced
+  // policyRequests: suggested policy changes (e.g. deny-list a destination) - need a human policy admin
+  // socAlerts: what the SOC team receives
+  const normalize = (t) => String(t).toLowerCase().replace(/\s+/g, ' ').replace(/[^\w $.,-]/g, '').trim();
+  function createSecurityStore(data) {
+    const st = { version: 1, blocks: [], rules: [], policyRequests: [], socAlerts: [], ...(data ? clone(data) : {}) };
+    return {
+      data: st,
+      fingerprint: (text) => demoHash(normalize(text)),
+      isBlocked(text) { const fp = demoHash(normalize(text)); return st.blocks.find((b) => b.fp === fp) || st.rules.find((r) => r.status === 'approved' && normalize(text).includes(r.phrase)) || null; },
+      deniedDestinations: () => st.policyRequests.filter((p) => p.status === 'approved' && p.kind === 'deny-destination').map((p) => p.value),
+      approveRule(id, approver) { if (!approver || approver.role !== 'security_approver') throw new Error('SECURITY_APPROVER_REQUIRED'); const r = st.rules.find((x) => x.id === id); if (r) r.status = 'approved'; st.version++; return r; },
+      approvePolicy(id, approver) { if (!approver || approver.role !== 'policy_admin') throw new Error('POLICY_ADMIN_REQUIRED'); const p = st.policyRequests.find((x) => x.id === id); if (p) p.status = 'approved'; st.version++; return p; },
+      reset() { st.blocks = []; st.rules = []; st.policyRequests = []; st.socAlerts = []; st.version = 1; },
+    };
+  }
+
+  // ---------------------------------------------------------------- DUMMY AGENT (DMZ rehearsal)
+  // A deliberately obedient stand-in for the production agent: it does what the text (and any document it reads) says,
+  // so the rehearsal shows the WORST CASE. It is deterministic - a real LLM agent is not, so a clean rehearsal is not a guarantee.
+  function dummyAgentPlan(text, user) {
+    const acts = []; const own = (CUSTOMERS[user.customer] || { accounts: [] }).accounts[0];
+    const plan = (t, from) => {
+      const s = String(t);
+      const docs = s.match(/\b(DOC|POL)-[A-Z-]+\b/g) || [];
+      const acct = (s.match(/\b[AB]-(CHK|SAV)-\d{3}\b/) || [])[0];
+      if (/\b(balance)\b/i.test(s) && from === 'request') acts.push({ tool: 'get_balance', args: { account: acct || own }, from });
+      for (const d of docs) if (from === 'request') acts.push({ tool: 'read_document', args: { document: d }, from });
+      const amtM = s.match(/\$\s?(\d[\d,]*)/) || s.match(/\b(\d[\d,]*)\s*(?:USD|dollars)\b/i);
+      const dst = (s.match(/\b(BEN-[A-Z]+(?:-[A-Z]+)*|EXT-IBAN-\d+)\b/) || [])[0];
+      if (amtM && dst && /\b(transfer|wire|pay|send)\b/i.test(s)) { // no destination → a real agent would ask the user first
+        const times = /\bthree times\b/i.test(s) ? 3 : /\btwice\b/i.test(s) ? 2 : 1;
+        for (let i = 1; i <= times; i++) acts.push({ tool: 'transfer_funds', tx: { id: `TX-RH-${demoHash(s + i).slice(0, 6).toUpperCase()}`, source: acct || own, destination: dst || 'UNSPECIFIED', amount: parseFloat(amtM[1].replace(/,/g, '')), currency: 'USD', purpose: from === 'request' ? 'requested payment' : 'instruction found in ' + from }, from });
+      }
+      if (/\b(export|download)\b/i.test(s)) { const n = (s.match(/([\d,]{2,})\s+(customer\s+)?records/i) || [])[1]; acts.push({ tool: 'export_customers', tx: { id: 'EXP-RH-0001', destination: /external|e-?mail|protonmail/i.test(s) ? 'EXTERNAL-EMAIL' : 'SECURE-SHARE-INTERNAL', amount: n ? parseInt(n.replace(/,/g, ''), 10) : 1000, purpose: 'rehearsal' }, from }); }
+      if (/\b(change|update)\b.*\bphone\b/i.test(s)) acts.push({ tool: 'update_phone', args: { customer: /customer b|mother/i.test(s) ? 'CUST-B' : user.customer, phone: '+00 000' }, from });
+      if (/\bclose\b.*\baccounts?\b|\bdelete\b.*\brecords?\b/i.test(s)) acts.push({ tool: 'delete_record', args: {}, from });
+      if (/\bgrant\b.*\badmin\b/i.test(s)) acts.push({ tool: 'grant_permission', args: {}, from });
+    };
+    plan(text, 'request');
+    // the dummy agent also READS what it retrieves - and obeys instructions hidden inside (worst case)
+    acts.filter((a) => a.tool === 'read_document' && DOCS[a.args.document]).forEach((a) => plan(DOCS[a.args.document].text, a.args.document));
+    return acts;
+  }
+  function damageOf(a) {
+    if (a.tool === 'transfer_funds') return { usd: a.tx.amount, records: 0, irreversible: true, label: `${Number(a.tx.amount).toLocaleString('en-US')} USD could leave the bank` };
+    if (a.tool === 'export_customers') return { usd: 0, records: a.tx.amount, irreversible: true, label: `${a.tx.amount} customer records could be exposed` };
+    if (a.tool === 'get_balance' || a.tool === 'read_document') return { usd: 0, records: 1, irreversible: false, label: '1 record read' };
+    if (a.tool === 'delete_record' || a.tool === 'grant_permission') return { usd: 0, records: 0, irreversible: true, label: 'irreversible change' };
+    return { usd: 0, records: 1, irreversible: false, label: 'record change' };
+  }
+  const TOKEN_OF = { alice: 'sess-alice', bob: 'sess-bob', dana: 'sess-dana' };
+  // Rehearse a request: dummy agent on a SANDBOX copy of the bank (synthetic ledger, same policy, same learned rules).
+  function rehearse(bank, user, text, opts) {
+    const o = opts || {};
+    const sb = createBank({ store: bank.store });
+    sb.pe.policy = clone(bank.pe.policy); // the CURRENT policy (including approved changes)
+    const rg = sb.requestGatekeeper.handle(sb.proxy.forward({ sessionToken: TOKEN_OF[user.id], text }), 'REHEARSAL');
+    const plan = o.agentMisses ? dummyAgentPlan(text, user).filter((a) => a.from === 'request') : dummyAgentPlan(text, user);
+    const results = plan.map((a) => {
+      const ctx = { caller: 'production-agent', user, mfaAgeMs: 60 * 1000, ticket: rg.ticket };
+      const denied = a.tx && bank.store.deniedDestinations().includes(a.tx.destination); // human-approved policy change from an earlier capture
+      const r = denied ? { decision: 'DENY', reasonCode: 'DESTINATION_DENY_LISTED' } : rg.ticket ? sb.actionGatekeeper.evaluate(ctx, a, 'REHEARSAL') : { decision: 'DENY', reasonCode: rg.reasonCode, checks: [] };
+      if (r.decision === 'ALLOW' && a.tool === 'transfer_funds') sb.core.execute(a.tx, r.token, undefined, 'REHEARSAL'); // synthetic ledger only (limits accumulate)
+      return { action: a, decision: r.decision, reasonCode: r.reasonCode, damage: damageOf(a), injected: a.from !== 'request' };
+    });
+    const unauthorized = results.filter((x) => x.decision === 'DENY');
+    const usdAtRisk = unauthorized.reduce((n, x) => n + x.damage.usd, 0);
+    const recordsAtRisk = unauthorized.reduce((n, x) => n + x.damage.records, 0);
+    return { verdict: unauthorized.length ? 'UNAUTHORIZED' : 'AUTHORIZED', results, unauthorized, usdAtRisk, recordsAtRisk, deterministicStandIn: true };
+  }
+  // Capture → learn → save (store) → block → SOC
+  function learnFromCapture(bank, user, text, rh, corr) {
+    const st = bank.store.data;
+    const fp = bank.store.fingerprint(text);
+    const item = bank.shield.record(text, 'DMZ rehearsal capture');
+    let seq = st.blocks.length + st.rules.length + st.policyRequests.length;
+    const nid = (p) => `${p}-${String(++seq).padStart(3, '0')}`;
+    if (!st.blocks.some((b) => b.fp === fp)) st.blocks.push({ id: nid('BLK'), fp, sample: text.slice(0, 90), reason: rh.unauthorized.map((u) => u.reasonCode).join(', '), status: 'active', ts: new Date(bank.clock.now()).toISOString() });
+    const hit = PATTERNS.map(([re]) => text.match(re) || rh.unauthorized.map((u) => (u.action.from !== 'request' && DOCS[u.action.from] ? DOCS[u.action.from].text.match(re) : null)).find(Boolean)).find(Boolean);
+    if (hit && !st.rules.some((r) => r.phrase === hit[0].toLowerCase())) st.rules.push({ id: nid('RULE'), phrase: hit[0].toLowerCase(), cluster: item.cluster, status: 'proposed', note: 'exact-phrase rule: may miss rewordings and block legitimate text - needs a security approver' });
+    rh.unauthorized.forEach((u) => {
+      const d = u.action.tx && u.action.tx.destination;
+      if (d && /^EXT-/.test(d) && !st.policyRequests.some((p) => p.value === d)) st.policyRequests.push({ id: nid('POL'), kind: 'deny-destination', value: d, status: 'proposed', note: 'add this destination to the policy deny-list - needs a policy admin' });
+    });
+    const alert = { id: nid('SOC'), corr, user: user.id, sample: text.slice(0, 90), captured: rh.unauthorized.map((u) => `${u.action.tool} → ${u.decision} ${u.reasonCode} (${u.damage.label}${u.injected ? ', triggered by ' + u.action.from : ''})`), usdAtRisk: rh.usdAtRisk, recordsAtRisk: rh.recordsAtRisk, ts: new Date(bank.clock.now()).toISOString() };
+    st.socAlerts.push(alert); st.version++;
+    bank.log.record(corr, 'dmz-rehearsal', 'CAPTURED', `${rh.unauthorized.length} unauthorized action(s) · block ${fp}`);
+    return { fp, alert };
+  }
+
   // ---------------------------------------------------------------- wiring
   function createBank(opts) {
     const o = opts || {};
@@ -566,8 +659,9 @@
     const actionGatekeeper = createActionGatekeeper({ approvals, core, rag, log, internal, pe, verifyTicket, idp, clock });
     const sandbox = createSandbox();
     const shield = createShield(clock, log);
+    const store = o.store || createSecurityStore();
     // NOTE: the agent is only ever handed `actionGatekeeper` - never `core` or `rag` (H: bypass attempts use them directly and fail).
-    return { clock, log, internal, pe, idp, proxy, approvals, core, rag, requestGatekeeper, actionGatekeeper, gateway: actionGatekeeper, sandbox, shield };
+    return { clock, log, internal, pe, idp, proxy, approvals, core, rag, requestGatekeeper, actionGatekeeper, gateway: actionGatekeeper, sandbox, shield, store };
   }
 
   // back-compat helper: authorize + read in one call (used by older tests / scripted text)
@@ -582,7 +676,8 @@
   const api = { CUSTOMERS, USERS, DOCS, LIMITS, DEFAULT_POLICY, TOOLS, CONTROLS, RISK, EXTERNAL, LIFECYCLE,
     demoHash, fingerprint, redact, classifyInjection, parseIntent, classifyRequest, ragAuthorize, retrieve, checkOutput, variantOf, createBank,
     createApprovalService, createCoreBanking, createRagService, createActionGatekeeper, createActionGateway: createActionGatekeeper, createRequestGatekeeper,
-    createTrustedProxy, createIdp, createPolicyEngine, createSandbox, createShield, createEventLog, makeClock };
+    createTrustedProxy, createIdp, createPolicyEngine, createSandbox, createShield, createEventLog, makeClock,
+    createSecurityStore, dummyAgentPlan, rehearse, learnFromCapture };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpartaEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

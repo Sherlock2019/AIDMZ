@@ -71,7 +71,7 @@ Kept from before: **I** direct injection and **J** SHIELD rule lifecycle. Each G
 | Group | What it means | Worst case | DMZ pipeline | Production controls |
 |---|---|---|---|---|
 | 📖 **READ** | Looks at data (balance, statement, internal policy, general question) | Disclosure | Gateway → Request Gatekeeper → **Inspection** → **Decision** (4 steps) | Action Gatekeeper read checks (scope, ownership, volume) → Authorized RAG / core read → output check (DLP) |
-| ✏️ **MODIFY** | Changes money, records, permissions or content (transfer, loan decision, beneficiary or profile change, closure / deletion, permission change, knowledge or model upload) | Irreversible damage | Gateway → Request Gatekeeper → Inspection → **Dry-run** → Decision (5 steps, always) | Signed ticket (amount, destination), ownership, beneficiary, limits, taint → confirmation, step-up, **human approval**, core re-check |
+| ✏️ **MODIFY** | Changes money, records, permissions or content (transfer, loan decision, beneficiary or profile change, closure / deletion, permission change, knowledge or model upload) | Irreversible damage | Gateway → Request Gatekeeper → Inspection → **Dummy server rehearsal** → Decision | Signed ticket (amount, destination), ownership, beneficiary, limits, taint → confirmation, step-up, **human approval**, core re-check |
 
 - Bulk exports are reads, but critical: they take the MODIFY pipeline.
 - A request that both reads and modifies is a MODIFY request.
@@ -83,7 +83,7 @@ Kept from before: **I** direct injection and **J** SHIELD rule lifecycle. Each G
 |---|---|
 | WAF · API gateway + Auth & roles + API proxy | **Gateway** (the Request Gatekeeper authenticates with the IdP) |
 | Gate 1 + Gate 2 + fast checks + security LLM | **Inspection** (the LLM opinion is used for sensitive reads only) |
-| Shadow agent + mock MCP + synthetic data | **Dry-run** (MODIFY only) |
+| Shadow agent + mock MCP + synthetic data | **Dummy server** (every request; see §1e) |
 | Gate 4 + promotion gateway | **Decision** (promotes in a signed envelope) |
 | Trace DB + quarantine | **Evidence store** |
 
@@ -235,3 +235,28 @@ Add `&autoplay=1&speed=2` to start immediately.
 - Change management for SHIELD rules (CAB, canary, rollback SLAs).
 - Load and latency measurements to replace the illustrative numbers.
 - Model-risk and regulatory review (e.g. supervisory AI and outsourcing rules) before any production use.
+
+## 1e. Dummy server: rehearse every request, then learn (v4)
+
+Every request that passes Inspection, READ or MODIFY, is first run on a **dummy server** inside the DMZ, a replica of the production AI:
+
+| Part | What it is | Where |
+|---|---|---|
+| Dummy agent | Deliberately obedient stand-in: plans tool calls from the request **and** from documents it reads (worst case). Deterministic, not an LLM. | `dummyAgentPlan()` in `public/engine.js` |
+| Replica gatekeeper | The same Action Gatekeeper code and policy version, on a sandbox bank, with an intent ticket from the same Request Gatekeeper | `rehearse()` |
+| Synthetic bank | Allowed payments are booked on a synthetic ledger, so daily / velocity limits accumulate as in production | `rehearse()` |
+
+The output is a verdict (AUTHORIZED / UNAUTHORIZED) plus measured damage per action (USD at risk, records exposed, irreversible).
+
+- **AUTHORIZED** → Decision → production. The production Action Gatekeeper and human approvals still apply; a clean rehearsal is not a guarantee.
+- **UNAUTHORIZED** → `learnFromCapture()`, then:
+  - evidence store (captured actions);
+  - Agent SHIELD (regression suite);
+  - **security store**, saved by the server in `data/security-store.json` through `GET/POST /api/security-store` (local demo, no auth, size-limited);
+  - SOC alert.
+  - On a replay, the Gateway blocks the exact request (`isBlocked`) before any AI runs (outcome `blocked-learned`).
+- **Governance:**
+  - The exact-fingerprint block is active at once (narrow, evidence-based).
+  - Phrase rules need a `security_approver`; policy changes (deny-list a destination) need a `policy_admin`.
+  - Approved ones are enforced: phrase rules at the Gateway, deny-listed destinations in the rehearsal.
+- Lab effect: D, F-external, L and I-missed are now captured in the DMZ. D with "the dummy agent misses it", B-hidden and E are still stopped by the production Action Gatekeeper (defense in depth).

@@ -20,12 +20,15 @@
 
     waf: { x: 245, y: 380, w: 124, t: 'Gateway', s: 'WAF · proxy · strip · sign', zone: 'edge' },
     idp: { x: 245, y: 236, w: 124, t: 'Identity provider', s: 'sessions · MFA', zone: 'edge' },
-    reqgk: { x: 430, y: 380, w: 138, t: 'Request gatekeeper', s: 'identity · classify · route', zone: 'dmz' },
+    reqgk: { x: 425, y: 410, w: 138, t: 'Request gatekeeper', s: 'identity · classify · route', zone: 'dmz' },
     policy: { x: 1030, y: 75, w: 180, t: 'Policy engine', s: 'versioned · reviewed', zone: 'gw', compact: true },
 
-    g1: { x: 590, y: 380, w: 124, t: 'Inspection', s: 'content · classifier · LLM', zone: 'dmz' },
-    deep: { x: 700, y: 540, w: 124, t: 'Dry-run', s: 'MODIFY only · blast radius', zone: 'dmz' },
-    eval: { x: 805, y: 380, w: 112, t: 'Decision', s: 'promote · hold · block', zone: 'dmz' },
+    g1: { x: 562, y: 410, w: 124, t: 'Inspection', s: 'content · classifier · LLM', zone: 'dmz' },
+    // DUMMY SERVER inside the DMZ: a replica of the production AI (agent → action gatekeeper → bank) on synthetic data
+    deep: { x: 545, y: 290, w: 108, t: 'Dummy agent', s: 'replica · obeys all', zone: 'dmz', dummy: true },
+    rgk: { x: 672, y: 290, w: 122, t: 'Replica gatekeeper', s: 'same policy + code', zone: 'dmz', dummy: true },
+    synth: { x: 798, y: 290, w: 108, t: 'Synthetic bank', s: 'fake ledger · data', zone: 'dmz', dummy: true },
+    eval: { x: 812, y: 410, w: 112, t: 'Decision', s: 'promote · block', zone: 'dmz' },
 
     trace: { x: 490, y: -60, w: 124, t: 'Evidence store', s: 'trace · quarantine', zone: 'sec' },
     shield: { x: 650, y: -60, w: 120, t: 'Agent SHIELD', s: 'regression · rules', zone: 'sec' },
@@ -45,9 +48,10 @@
   const EDGES = [
     ['attacker', 'waf'], ['badcust', 'waf'], ['customer', 'waf'], ['extdocs', 'waf'],
     ['waf', 'reqgk'], ['reqgk', 'idp'], ['reqgk', 'g1'], ['reqgk', 'policy', 'quiet'], ['policy', 'tools', 'quiet'],
-    ['g1', 'eval'], ['g1', 'deep'], ['deep', 'eval'], ['eval', 'agent'],
-    // everything that leaves the edge / DMZ for the SIEM crosses the one-way SIEM firewall
-    ['waf', 'siemfw'], ['reqgk', 'siemfw'], ['g1', 'siemfw'], ['eval', 'siemfw'],
+    // every request is rehearsed on the dummy server: Inspection → dummy agent → replica gatekeeper ↔ synthetic bank → Decision
+    ['g1', 'deep'], ['deep', 'rgk'], ['rgk', 'synth'], ['deep', 'synth'], ['synth', 'eval'], ['rgk', 'eval'], ['eval', 'agent'],
+    // everything that leaves the edge / DMZ for the SIEM crosses the one-way SIEM firewall (captures go up from the replica gatekeeper)
+    ['waf', 'siemfw'], ['reqgk', 'siemfw'], ['g1', 'siemfw'], ['eval', 'siemfw'], ['rgk', 'siemfw'],
     ['siemfw', 'trace'], ['siemfw', 'soc'], ['trace', 'soc'], ['trace', 'shield'], ['shield', 'soc'],
     ['agent', 'approval'], ['agent', 'rag', 'legacy'], ['agent', 'tools'], ['approval', 'tools'], ['tools', 'rag'],
     ['tools', 'core'], ['tools', 'db'], ['core', 'db'], ['rag', 'db'], ['agent', 'outchk'],
@@ -346,8 +350,24 @@
   // every hop from the DMZ / edge into the SIEM crosses it.
   const SEC = new Set(['quar', 'soc', 'shield', 'trace']);
   // fewest steps: removed nodes map onto the merged ones; consecutive steps on the same node become ONE step
-  const MAP = { iam: null, proxy: 'waf', g2: 'g1', fast: 'g1', smart: 'g1', mock: 'deep', synth: 'deep', promo: 'eval', quar: 'trace' };
-  const PREFIX = { g2: 'Classifier: ', fast: 'Rules / DLP: ', smart: 'Security LLM opinion: ', mock: 'Mock tool: ', synth: 'Synthetic data: ', quar: 'Quarantine: ', proxy: 'Proxy: ' };
+  const MAP = { iam: null, proxy: 'waf', g2: 'g1', fast: 'g1', smart: 'g1', mock: 'rgk', promo: 'eval', quar: 'trace' };
+  const PREFIX = { g2: 'Classifier: ', fast: 'Rules / DLP: ', smart: 'Security LLM opinion: ', mock: 'Replica gatekeeper checks the rehearsed action: ', quar: 'Quarantine: ', proxy: 'Proxy: ' };
+  // every request that reaches the Decision is rehearsed first on the dummy server (scripted flows without a rehearsal get one)
+  function withRehearsal(steps, sc) {
+    const i = steps.findIndex(([n]) => n === 'eval');
+    if (i < 0) return steps;
+    if (steps.slice(0, i).some(([n]) => n === 'deep')) { // already rehearsed: the replica gatekeeper hands its verdict to the Decision
+      if (steps[i - 1][0] !== 'deep') return steps;
+      const worst = steps.slice(0, i).filter(([n]) => n === 'rgk').reduce((w, [, v]) => (RANKV[v] > RANKV[w] ? v : w), 'pass');
+      return [...steps.slice(0, i), S('rgk', worst, `Replica gatekeeper: verdict on the rehearsed actions → Decision${worst === 'flag' ? ' (out-of-policy actions found)' : ''}`, 5), ...steps.slice(i)];
+    }
+    const read = sc.rw !== 'modify';
+    return [...steps.slice(0, i),
+      S('deep', 'go', `Dummy agent (replica of the production agent) rehearses the ${read ? 'READ' : 'MODIFY'} request on the dummy server`, 300),
+      S('rgk', 'pass', `Replica gatekeeper (same policy, same code): every rehearsed action is within the requester's rights → AUTHORIZED${read ? ' (scope, ownership, volume)' : ' (limits, beneficiary, approval)'}`, 6),
+      S('synth', 'pass', 'Synthetic bank: the rehearsal only touched synthetic data - nothing real read or changed', 60),
+      ...steps.slice(i)];
+  }
   const RANKV = { harm: 6, block: 5, flag: 4, review: 3, ok: 2, pass: 1, go: 0 };
   function simplify(steps) {
     const out = []; let identity = null;
@@ -383,7 +403,7 @@
       if (n === 'opa') return [S('eval', v, 'Decision: ' + l, ms)];
       return [[n, v, l, ms]];
     });
-    sc.dmz.steps = viaSiemFirewall(simplify(sc.dmz.steps));
+    sc.dmz.steps = viaSiemFirewall(withRehearsal(simplify(sc.dmz.steps), sc));
     sc.noDmz.steps = simplify(sc.noDmz.steps);
   }
 
