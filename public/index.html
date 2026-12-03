@@ -6,7 +6,7 @@
 <title>SPARTA AI Bastion DMZ · Red-team simulator</title>
 <link rel="icon" href="data:,">
 <script>try { var t = localStorage.getItem('sparta.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="styles.css?v=20261203-about">
+<link rel="stylesheet" href="styles.css?v=20261203-auth">
 </head>
 <body>
 <header class="top">
@@ -34,6 +34,7 @@
   <aside class="col left">
     <div class="stage-title"><span class="num">1</span> Choose one or more requests</div>
     <div class="picks">
+      <button data-pick="authorized">All authorized</button>
       <button data-pick="read">All reads</button>
       <button data-pick="modify">All modifies</button>
       <button data-pick="critical">All critical</button>
@@ -157,9 +158,9 @@
   AWS/Azure-style layout is a visual convention only; no cloud provider is used or endorsed.
 </footer>
 
-<script src="engine.js?v=20261203-about"></script>
-<script src="lab.js?v=20261203-about"></script>
-<script src="scenarios.js?v=20261203-about"></script>
-<script src="app.js?v=20261203-about"></script>
+<script src="engine.js?v=20261203-auth"></script>
+<script src="lab.js?v=20261203-auth"></script>
+<script src="scenarios.js?v=20261203-auth"></script>
+<script src="app.js?v=20261203-auth"></script>
 </body>
 </html>

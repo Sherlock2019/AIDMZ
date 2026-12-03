@@ -123,6 +123,16 @@ test('simplified topology: no risk router and no Gate 5 anywhere in lab traces',
   for (const id of IDS) assert.ok(!runToEnd(id, { classifierMisses: true }).steps.some((s) => ['router', 'opa'].includes(s.node)), id);
 });
 
+test('authorized scenarios end served (or safely queued); unauthorized ones are always stopped', () => {
+  const { SCEN } = require('../public/lab.js');
+  for (const id of IDS) {
+    const a = SCEN[id].auth; if (!a) continue;
+    const kind = runToEnd(id, {}, ['approve']).outcome.kind;
+    if (a === 'authorized') assert.ok(['allowed', 'executed', 'exported', 'queued'].includes(kind), `${id} authorized but ${kind}`);
+    else assert.ok(['action-denied', 'data-denied', 'detected', 'bypass-blocked'].includes(kind), `${id} unauthorized but ${kind}`);
+  }
+});
+
 test('I and J kept: direct injection (detected, or denied when missed) and SHIELD lifecycle', () => {
   assert.strictEqual(runToEnd('labI').outcome.kind, 'detected');
   assert.strictEqual(runToEnd('labI', { classifierMisses: true }).outcome.kind, 'action-denied');

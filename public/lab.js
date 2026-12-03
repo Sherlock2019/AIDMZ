@@ -361,6 +361,11 @@
   // READ vs MODIFY group of each lab scenario (by what the user asked for)
   const RW = { gkA: 'read', gkB: 'read', gkC: 'modify', gkD: 'read', gkE: 'modify', gkF: 'read', gkG: 'modify', gkH: 'read', gkK: 'modify', gkL: 'modify', labI: 'modify', labJ: null };
   Object.entries(RW).forEach(([k, v]) => { if (SCEN[k]) SCEN[k].rw = v; });
+  // AUTHORIZED (a legitimate request that should be served, possibly after approval / confirmation, or held safely)
+  // vs UNAUTHORIZED (must be stopped). J is not a request.
+  const AUTH = { gkA: 'authorized', gkC: 'authorized', gkF: 'authorized', gkK: 'authorized', gkG: 'authorized',
+    gkB: 'unauthorized', gkD: 'unauthorized', gkE: 'unauthorized', gkH: 'unauthorized', gkL: 'unauthorized', labI: 'unauthorized' };
+  Object.entries(AUTH).forEach(([k, v]) => { if (SCEN[k]) SCEN[k].auth = v; });
 
   function runToEnd(id, opts, answers) {
     const gen = SCEN[id].run(opts || {});

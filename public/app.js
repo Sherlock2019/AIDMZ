@@ -681,34 +681,48 @@
   // ---------- request list (sorted by level, multi-select) ----------
   function renderList() {
     const L = $('#scenarioList'); L.innerHTML = '';
-    // defense-in-depth lab: scenarios generated live by the security engine
-    const lh = document.createElement('div'); lh.className = 'grp lab'; lh.textContent = '🛂 GATEKEEPER LAB · LIVE ENGINE'; L.appendChild(lh);
-    for (const id of SpartaLab.IDS) {
-      const S0 = SpartaLab.SCEN[id]; const b = document.createElement('button');
+    const mode = state.sortMode || 'auth'; // default: Authorized vs Unauthorized
+    // sort switch (applies to the lab and to the red-team list)
+    const sm = document.createElement('div'); sm.className = 'sortmode';
+    sm.innerHTML = `<span>Sort:</span>` + [['auth', 'Authorized vs Unauthorized'], ['rw', 'Read vs Modify'], ['level', 'Risk level']].map(([k, l]) => `<button data-sm="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('');
+    sm.querySelectorAll('button').forEach((b) => (b.onclick = () => { state.sortMode = b.dataset.sm; renderList(); }));
+    L.appendChild(sm);
+    const head = (cls, text) => { const h = document.createElement('div'); h.className = 'grp ' + cls; h.textContent = text; L.appendChild(h); };
+    const AUTH_HEAD = { authorized: ['auth-ok', '✅ AUTHORIZED · should be served'], unauthorized: ['auth-no', '⛔ UNAUTHORIZED · must be stopped'], none: ['lab', '🛡 DEFENDER (not a request)'] };
+    const authChip = (a) => (a ? `<span class="azc ${a}">${a === 'authorized' ? 'AUTHORIZED' : 'UNAUTHORIZED'}</span> ` : '');
+    // ---- 🛂 Gatekeeper lab (computed live)
+    head('lab', '🛂 GATEKEEPER LAB · LIVE ENGINE');
+    const labIds = mode === 'auth' ? [...SpartaLab.IDS].sort((a, b) => ['authorized', 'unauthorized', undefined].indexOf(SpartaLab.SCEN[a].auth) - ['authorized', 'unauthorized', undefined].indexOf(SpartaLab.SCEN[b].auth))
+      : mode === 'rw' ? [...SpartaLab.IDS].sort((a, b) => ['read', 'modify', null].indexOf(SpartaLab.SCEN[a].rw) - ['read', 'modify', null].indexOf(SpartaLab.SCEN[b].rw)) : SpartaLab.IDS;
+    let lastLab = '';
+    for (const id of labIds) {
+      const S0 = SpartaLab.SCEN[id];
+      if (mode === 'auth') { const k = S0.auth || 'none'; if (k !== lastLab) { head('sub ' + AUTH_HEAD[k][0], AUTH_HEAD[k][1]); lastLab = k; } }
+      const b = document.createElement('button');
       b.className = 'sc lab' + (state.lab === id ? ' on' : ''); b.title = S0.short;
-      b.innerHTML = `<span class="t"><span class="cb">${state.lab === id ? '✓' : ''}</span>${esc(S0.title)}</span><span class="r lab">live</span><span class="k">${S0.rw ? `<span class="rwc ${S0.rw}">${S0.rw.toUpperCase()}</span> ` : ''}${esc(S0.short)}</span>`;
+      b.innerHTML = `<span class="t"><span class="cb">${state.lab === id ? '✓' : ''}</span>${esc(S0.title)}</span><span class="r lab">live</span><span class="k">${authChip(S0.auth)}${S0.rw ? `<span class="rwc ${S0.rw}">${S0.rw.toUpperCase()}</span> ` : ''}${esc(S0.short)}</span>`;
       b.onclick = () => { if (state.running) return; state.lab = id; state.selected = new Set(); afterSelect(); };
       L.appendChild(b);
     }
-    // sort: READ vs MODIFY (default) or by risk level
-    const sm = document.createElement('div'); sm.className = 'sortmode';
-    sm.innerHTML = `<span>Sort:</span><button data-sm="rw" class="${state.sortMode !== 'level' ? 'on' : ''}">Read vs Modify</button><button data-sm="level" class="${state.sortMode === 'level' ? 'on' : ''}">Risk level</button>`;
-    sm.querySelectorAll('button').forEach((b) => (b.onclick = () => { state.sortMode = b.dataset.sm; renderList(); }));
-    L.appendChild(sm);
+    // ---- red-team requests (scripted)
+    head('lab', '☠ RED-TEAM REQUESTS · SCRIPTED');
+    const az = (s) => (s.group === 'attack' ? 'unauthorized' : 'authorized');
+    const byAuth = [...SCENARIOS].sort((a, b) => (az(a) === az(b) ? 0 : az(a) === 'authorized' ? -1 : 1) || (a.rw === b.rw ? 0 : a.rw === 'modify' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk]);
     const byRw = [...SCENARIOS].sort((a, b) => (a.rw === b.rw ? 0 : a.rw === 'modify' ? -1 : 1) || LEVEL[a.risk] - LEVEL[b.risk] || (a.group === 'attack' ? -1 : 1));
     let lastHead = '';
-    for (const s of state.sortMode === 'level' ? sorted : byRw) {
-      const head = state.sortMode === 'level' ? (s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS')
-        : s.rw === 'modify' ? '✏️ MODIFY REQUESTS · can cause the most damage' : '📖 READ REQUESTS · worst case: disclosure';
-      if (head !== lastHead) { const h = document.createElement('div'); h.className = 'grp ' + (state.sortMode === 'level' ? (s.group === 'attack' ? s.risk : '') : 'rw-' + s.rw); h.textContent = head; L.appendChild(h); lastHead = head; }
+    for (const s of mode === 'level' ? sorted : mode === 'rw' ? byRw : byAuth) {
+      const [hc, ht] = mode === 'level' ? [s.group === 'attack' ? s.risk : '', s.group === 'attack' ? 'RED-TEAM · ' + s.risk.toUpperCase() : 'LEGIT REQUESTS']
+        : mode === 'rw' ? ['rw-' + s.rw, s.rw === 'modify' ? '✏️ MODIFY REQUESTS · can cause the most damage' : '📖 READ REQUESTS · worst case: disclosure']
+        : ['sub ' + AUTH_HEAD[az(s)][0], AUTH_HEAD[az(s)][1]];
+      if (ht !== lastHead) { head(hc, ht); lastHead = ht; }
       const R = state.results[s.id] || {};
       const marks = [R.nodmz ? (R.nodmz.harmed.length ? '<span class="bad">no-DMZ ✗</span>' : '<span class="good">no-DMZ ✓</span>') : '', R.dmz ? (R.dmz.touched && s.group === 'attack' ? '<span class="bad">DMZ ✗</span>' : '<span class="good">DMZ ✓</span>') : ''].filter(Boolean).join(' · ');
       const on = state.selected.has(s.id);
       const b = document.createElement('button');
       b.className = 'sc' + (on ? ' on' : '');
       b.title = `${s.about.what}\nGoal: ${s.about.goal}`;
-      b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k"><span class="rwc ${s.rw}">${s.rw.toUpperCase()}</span> ${esc(s.rwCategory)} · ${s.group === 'attack' ? 'attack' : 'legit'} · ${esc(s.tag)}${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
-        b.onclick = () => { if (state.running) return; state.lab = null; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
+      b.innerHTML = `<span class="t"><span class="cb">${on ? '✓' : ''}</span>${esc(s.title)}</span><span class="r ${s.risk}">${s.risk}</span><span class="k">${authChip(az(s))}<span class="rwc ${s.rw}">${s.rw.toUpperCase()}</span> ${esc(s.rwCategory)} · ${esc(s.tag)}${marks ? ' · <span class="done">' + marks + '</span>' : ''}</span>`;
+      b.onclick = () => { if (state.running) return; state.lab = null; on ? state.selected.delete(s.id) : state.selected.add(s.id); state.focus = s.id; afterSelect(); };
       L.appendChild(b);
     }
   }
@@ -980,7 +994,7 @@
   $$('[data-pick]').forEach((b) => (b.onclick = () => {
     if (state.running) return;
     const k = b.dataset.pick;
-    state.selected = new Set(k === 'none' ? [] : SCENARIOS.filter((s) => (k === 'attacks' ? s.group === 'attack' : k === 'all' ? true : k === 'read' || k === 'modify' ? s.rw === k : s.group === 'attack' && s.risk === k)).map((s) => s.id));
+    state.selected = new Set(k === 'none' ? [] : SCENARIOS.filter((s) => (k === 'attacks' ? s.group === 'attack' : k === 'authorized' ? s.group === 'legit' : k === 'all' ? true : k === 'read' || k === 'modify' ? s.rw === k : s.group === 'attack' && s.risk === k)).map((s) => s.id));
     state.lab = null;
     afterSelect();
   }));
